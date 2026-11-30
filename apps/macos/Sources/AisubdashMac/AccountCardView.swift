@@ -45,7 +45,7 @@ struct AccountCardView: View {
     private var card: some View {
         VStack(alignment: .leading, spacing: 6) {
             header
-            if !account.hasReading {
+            if account.quotas.isEmpty && account.details.isEmpty && account.moreDetails.isEmpty {
                 Text("No quota reported")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -59,17 +59,28 @@ struct AccountCardView: View {
                     DetailRowView(detail: detail, now: now)
                 }
                 if !account.moreDetails.isEmpty {
-                    DisclosureGroup(isExpanded: $showsMoreDetails) {
+                    // DisclosureGroup does not expand in the .window panel on macOS 27.2
+                    // (docs/fix-logs/2026-11-22-macos-menu-bar-fix-log.md); a Button toggling @State does.
+                    Button {
+                        showsMoreDetails.toggle()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: showsMoreDetails ? "chevron.down" : "chevron.right")
+                                .font(.caption)
+                                .frame(width: 12)
+                            Text("Details (\(account.moreDetails.count))")
+                        }
+                        .foregroundStyle(.secondary)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .font(.callout)
+                    .accessibilityValue(showsMoreDetails ? "Expanded" : "Collapsed")
+                    if showsMoreDetails {
                         ForEach(account.moreDetails) { detail in
                             DetailRowView(detail: detail, now: now)
                         }
-                    } label: {
-                        // The label toggles too; by default only the disclosure arrow does.
-                        Button("Details (\(account.moreDetails.count))") { showsMoreDetails.toggle() }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.secondary)
                     }
-                    .font(.callout)
                 }
             }
         }
@@ -163,12 +174,14 @@ private struct DetailRowView: View {
         .accessibilityElement(children: .combine)
     }
 
-    // Matches the web reset-credit badge: red when urgent, orange when soon, muted otherwise.
+    // Matches the web reset-credit badge: red when urgent, orange when soon, darker for this week,
+    // muted otherwise and once expired.
     private func expiryTint(_ expiresAt: Date) -> Color {
         guard expiresAt > now else { return .secondary }
         switch detail.tone {
         case "urgent": return .red
         case "soon": return .orange
+        case "week": return .primary
         default: return .secondary
         }
     }

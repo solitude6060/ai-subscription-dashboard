@@ -77,7 +77,7 @@ struct ProviderVisibilitySettings: View {
     private func providerStatus(_ account: UsageAccount) -> String {
         ProviderCountFormatter.status(
             quotas: account.quotas.count,
-            details: account.details.count + account.moreDetails.count,
+            details: account.valueCount,
             refreshFailed: account.refreshFailed
         )
     }

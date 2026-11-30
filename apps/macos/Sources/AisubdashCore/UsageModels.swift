@@ -122,11 +122,15 @@ public struct UsageAccount: Hashable, Sendable, Identifiable {
         self.refreshFailed = refreshFailed
     }
 
-    public var valueCount: Int { details.count + moreDetails.count }
+    /// Values other than badges. Plugins add a badge such as "Status: No usage data" when they
+    /// have nothing to report, so badges are shown but do not count as a reading.
+    public var valueCount: Int {
+        (details + moreDetails).filter { !$0.isBadge }.count
+    }
 
     /// True when the account reports a quota or a value.
     public var hasReading: Bool {
-        !quotas.isEmpty || !details.isEmpty || !moreDetails.isEmpty
+        !quotas.isEmpty || valueCount > 0
     }
 }
 
@@ -172,6 +176,21 @@ enum UsageContractDecoder {
             snapshotsByProviderId[providerId] = obj
         }
 
+        // The web gives the enabled accounts of one provider that have card lines a shared card,
+        // which drops Account badges before the split (AccountColumn in dashboard-page.tsx).
+        var cardAccountsPerProvider: [String: Int] = [:]
+        for item in providerItems {
+            guard case .object(let obj) = item,
+                  let providerId = nonEmptyString(obj["providerId"]),
+                  case .bool(true) = obj["enabled"],
+                  let snapshot = snapshotsByProviderId[providerId],
+                  hasCardLines(snapshot)
+            else {
+                continue
+            }
+            cardAccountsPerProvider[baseProviderID(providerId), default: 0] += 1
+        }
+
         var accounts: [UsageAccount] = []
         for item in providerItems {
             guard case .object(let obj) = item,
@@ -192,7 +211,10 @@ enum UsageContractDecoder {
                 ?? (refreshFailed ? nil : parseISO8601(obj["lastRefreshAt"]))
             let observedAt = snapshotTime.map { max($0, successTime ?? $0) }
             let quotas = snapshot.map { decodeQuotas(from: $0, providerId: providerId) } ?? []
-            let (details, moreDetails) = snapshot.map(decodeDetails) ?? ([], [])
+            let sharesCard = cardAccountsPerProvider[baseProviderID(providerId), default: 0] > 1
+            let (details, moreDetails) = snapshot.map {
+                decodeDetails(from: $0, dropsAccountBadges: sharesCard)
+            } ?? ([], [])
 
             accounts.append(
                 UsageAccount(
@@ -273,31 +295,65 @@ enum UsageContractDecoder {
     private static let summaryTextLabels: Set<String> = ["Today", "Included Spend"]
     private static let summaryBadgeLabels: Set<String> = ["Status", "Account"]
 
+    private static func baseProviderID(_ providerId: String) -> String {
+        String(providerId.prefix { $0 != ":" })
+    }
+
+    private static func hasCardLines(_ snapshot: [String: JSONValue]) -> Bool {
+        guard case .object(let raw) = snapshot["raw"] else { return false }
+        if case .array = raw["lines"] { return true }
+        if case .object = raw["quota"] { return true }
+        return false
+    }
+
+    private static func isAccountBadge(_ line: JSONValue) -> Bool {
+        guard case .object(let obj) = line, case .string("badge") = obj["type"] else { return false }
+        if case .string("Account") = obj["label"] { return true }
+        return false
+    }
+
     private static func decodeDetails(
-        from snapshot: [String: JSONValue]
+        from snapshot: [String: JSONValue],
+        dropsAccountBadges: Bool
     ) -> (details: [UsageDetail], moreDetails: [UsageDetail]) {
-        guard case .object(let raw) = snapshot["raw"], case .array(let lines) = raw["lines"] else { return ([], []) }
+        guard case .object(let raw) = snapshot["raw"] else { return ([], []) }
+        guard case .array(let allLines) = raw["lines"] else {
+            // A quota snapshot (MiniMax): the web card adds these lines (linesFromRaw in format.ts).
+            guard case .object = raw["quota"] else { return ([], []) }
+            let details = [("Plan", raw["planName"]), ("Region", raw["region"])].compactMap { label, value in
+                nonEmptyString(value).map { UsageDetail(id: label, label: label, value: $0) }
+            }
+            return (details, [])
+        }
+        let lines = dropsAccountBadges ? allLines.filter { !isAccountBadge($0) } : allLines
         var details: [UsageDetail] = []
         var moreDetails: [UsageDetail] = []
         for (index, line) in lines.enumerated() {
-            guard case .object(let obj) = line, let label = nonEmptyString(obj["label"]) else { continue }
+            guard case .object(let obj) = line,
+                  case .string(let rawLabel) = obj["label"],
+                  let label = nonEmptyString(obj["label"])
+            else {
+                continue
+            }
             let id = "\(index):\(label)"
             let detail: UsageDetail
             let isSummary: Bool
+            // The web matches the label as sent, without trimming.
             switch nonEmptyString(obj["type"]) {
             case "text":
                 guard let value = nonEmptyString(obj["value"]) else { continue }
                 detail = UsageDetail(id: id, label: label, value: value)
-                isSummary = summaryTextLabels.contains(label)
+                isSummary = summaryTextLabels.contains(rawLabel)
             case "badge":
                 detail = UsageDetail(
                     id: id,
                     label: label,
                     value: nonEmptyString(obj["text"]),
                     expiresAt: parseISO8601(obj["expiresAt"]),
-                    tone: nonEmptyString(obj["tone"])
+                    tone: nonEmptyString(obj["tone"]),
+                    isBadge: true
                 )
-                isSummary = summaryBadgeLabels.contains(label)
+                isSummary = summaryBadgeLabels.contains(rawLabel)
             default:
                 continue
             }

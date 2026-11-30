@@ -53,13 +53,13 @@ rotate credentials following the existing collector rules.
 ## Read The Menu
 
 The panel shows each visible provider account and all its quotas. Below the
-quotas, a card shows the values the Web dashboard card shows directly, such as
-today's spend, or every value of an account without any quota, such as Google Colab
-with its compute-unit balance. The values the Web card keeps behind **Show Details**,
-such as rate limit resets, reset credit expiry and per-model shares, are under
-**Details** at the bottom of the card; select it to expand. An expiry shows a
-countdown, red when urgent and orange when soon; hover over it for the exact time.
-Charts appear only on the Web dashboard. Text values cannot be pinned. Each quota shows
+quotas, a card shows the same values the Web dashboard card shows directly, such as
+today's spend or the Google Colab compute-unit balance. The values the Web card keeps
+behind **Show Details**, such as rate limit resets, reset credit expiry and per-model
+shares, are under **Details** at the bottom of the card; select it to expand. An
+expiry shows a countdown, red when it ends within a day, orange within three days and
+darker within a week; hover over it for the exact time. Charts appear only on the Web
+dashboard. Text values cannot be pinned. Each quota shows
 usage and a reset countdown when available. Dollar quotas show both the amount used
 and the limit. Hover over the countdown for the exact reset time. The account
 header shows how long ago the reading was taken and marks
@@ -92,7 +92,8 @@ choices.
 Select the gear, press **Command–Comma**, or select the hidden provider count to
 open **Settings**. Choose **This Mac** or **Tailscale** to manage that source.
 Providers with reported quotas or text values appear automatically, including quotas
-with zero usage. Use the switches to show a provider with no reported quota or hide a
+with zero usage. A provider that reports only a status such as "No usage data" stays
+hidden. Use the switches to show a provider with no reported quota or hide a
 provider you do not want in the usage list.
 
 **Reset to automatic** restores the default for the selected source. The app
