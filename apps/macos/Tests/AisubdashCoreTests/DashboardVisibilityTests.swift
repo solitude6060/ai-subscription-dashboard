@@ -51,7 +51,7 @@ final class DashboardVisibilityTests: XCTestCase {
             ),
             UsageAccount(
                 id: "cursor", name: "Cursor", quotas: [],
-                moreDetails: [UsageDetail(id: "0", label: "Pay as you go", isBadge: true)]
+                moreDetails: [UsageDetail(id: "0", label: "Pay as you go", value: "Disabled", isBadge: true)]
             ),
         ])
         let store = DashboardStore(preferences: InMemoryDashboardPreferences(), loadDashboard: { _ in dashboard })
