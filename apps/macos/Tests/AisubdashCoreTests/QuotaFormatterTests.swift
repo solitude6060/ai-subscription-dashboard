@@ -44,6 +44,13 @@ final class QuotaFormatterTests: XCTestCase {
         XCTAssertNil(QuotaFormatter.resetCountdown(nil, now: now))
     }
 
+    func testExpiryCountdown() {
+        XCTAssertEqual(QuotaFormatter.expiryCountdown(now.addingTimeInterval(11 * 86400 + 2 * 3600), now: now), "in 11d 2h")
+        XCTAssertEqual(QuotaFormatter.expiryCountdown(now.addingTimeInterval(1), now: now), "in <1m")
+        XCTAssertEqual(QuotaFormatter.expiryCountdown(now, now: now), "Expired")
+        XCTAssertEqual(QuotaFormatter.expiryCountdown(now.addingTimeInterval(-1), now: now), "Expired")
+    }
+
     func testSpokenResetCountdownDescribesFutureReset() {
         let future = now.addingTimeInterval(3 * 3600 + 12 * 60)
         XCTAssertEqual(QuotaFormatter.resetCountdown(future, now: now, spoken: true), "Resets in 3h 12m")

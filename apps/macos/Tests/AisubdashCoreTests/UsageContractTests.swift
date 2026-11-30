@@ -302,7 +302,7 @@ final class UsageContractTests: XCTestCase {
         XCTAssertNil(dashboard.accounts[1].observedAt)
     }
 
-    func testDecodesTextLinesAsDetailsOnlyForAccountsWithoutQuotas() throws {
+    func testSplitsTextAndBadgeLinesLikeTheWebCard() throws {
         let providers = Data("""
         [
           { "providerId": "colab", "name": "Google Colab", "enabled": true },
@@ -323,7 +323,74 @@ final class UsageContractTests: XCTestCase {
                 { "type": "text", "label": "Balance", "value": "341.98 compute units" },
                 { "type": "text", "label": "Usage Rate", "value": "0.00 units/hr" },
                 { "type": "text", "label": "Active Sessions", "value": "0" },
-                { "type": "text", "label": "Fourth", "value": "not shown" }
+                { "type": "text", "label": "Fourth", "value": "4" }
+              ]
+            }
+          },
+          {
+            "providerId": "codex",
+            "startedAt": "2026-11-25T02:30:00Z",
+            "raw": {
+              "lines": [
+                { "type": "progress", "label": "Session", "used": 84, "limit": 100 },
+                { "type": "badge", "label": "Status", "text": "Active" },
+                { "type": "text", "label": "Rate Limit Resets", "value": "2 available" },
+                { "type": "badge", "label": "Reset Credit", "expiresAt": "2026-12-12T20:23:03.000Z", "tone": "soon" },
+                { "type": "text", "label": "Today", "value": "$0.15 · 999K tokens" },
+                { "type": "barChart", "label": "Usage Trend", "points": [{ "label": "Mon", "value": 1 }] },
+                { "type": "badge", "label": "Pay as you go", "text": "Disabled" },
+                { "type": "badge", "label": "No fields", "expiresAt": "soon" },
+                { "type": "text", "label": "gpt-6.2-sol", "value": "55.2%" }
+              ]
+            }
+          }
+        ]
+        """.utf8)
+
+        let accounts = try UsageContractDecoder.decode(providersData: providers, snapshotsData: snapshots).accounts
+
+        // Shown directly on the web card: Status and Account badges, Today and Included Spend text.
+        XCTAssertTrue(accounts[0].details.isEmpty)
+        XCTAssertEqual(
+            accounts[0].moreDetails.map(\.label), ["Plan", "Balance", "Usage Rate", "Active Sessions", "Fourth"]
+        )
+        XCTAssertEqual(accounts[0].moreDetails.map(\.value), ["Pro", "341.98 compute units", "0.00 units/hr", "0", "4"])
+
+        let codex = accounts[1]
+        XCTAssertEqual(codex.quotas.map(\.label), ["Session"])
+        XCTAssertEqual(codex.details.map(\.label), ["Status", "Today"])
+        XCTAssertEqual(codex.details.map(\.value), ["Active", "$0.15 · 999K tokens"])
+        XCTAssertEqual(
+            codex.moreDetails.map(\.label),
+            ["Rate Limit Resets", "Reset Credit", "Pay as you go", "No fields", "gpt-6.2-sol"]
+        )
+        XCTAssertEqual(codex.moreDetails.map(\.value), ["2 available", nil, "Disabled", nil, "55.2%"])
+        let credit = codex.moreDetails.first { $0.label == "Reset Credit" }
+        XCTAssertEqual(credit?.expiresAt, ISO8601DateFormatter().date(from: "2026-12-12T20:23:03Z"))
+        XCTAssertEqual(credit?.tone, "soon")
+        let fieldless = codex.moreDetails.first { $0.label == "No fields" }
+        XCTAssertNotNil(fieldless)
+        XCTAssertNil(fieldless?.expiresAt)
+        XCTAssertEqual(Set((codex.details + codex.moreDetails).map(\.id)).count, 7)
+    }
+
+    func testShowsEveryDetailOfASnapshotWithAtMostThreeLines() throws {
+        let providers = Data("""
+        [
+          { "providerId": "colab", "name": "Google Colab", "enabled": true },
+          { "providerId": "codex", "name": "Codex", "enabled": true }
+        ]
+        """.utf8)
+        let snapshots = Data("""
+        [
+          {
+            "providerId": "colab",
+            "startedAt": "2026-11-25T02:30:00Z",
+            "raw": {
+              "lines": [
+                { "type": "text", "label": "Balance", "value": "341.98 compute units" },
+                { "type": "text", "label": "Usage Rate", "value": "0.00 units/hr" },
+                { "type": "text", "label": "Active Sessions", "value": "0" }
               ]
             }
           },
@@ -333,7 +400,7 @@ final class UsageContractTests: XCTestCase {
             "raw": {
               "lines": [
                 { "type": "progress", "label": "5h", "used": 10, "limit": 100 },
-                { "type": "text", "label": "Today", "value": "$1.00" }
+                { "type": "text", "label": "Yesterday", "value": "$1.00" }
               ]
             }
           }
@@ -342,12 +409,11 @@ final class UsageContractTests: XCTestCase {
 
         let accounts = try UsageContractDecoder.decode(providersData: providers, snapshotsData: snapshots).accounts
 
-        // The panel is compact: the first three text lines, as on the web card summary.
         XCTAssertEqual(accounts[0].details.map(\.label), ["Balance", "Usage Rate", "Active Sessions"])
-        XCTAssertEqual(accounts[0].details.map(\.value), ["341.98 compute units", "0.00 units/hr", "0"])
-        XCTAssertEqual(Set(accounts[0].details.map(\.id)).count, 3)
+        XCTAssertTrue(accounts[0].moreDetails.isEmpty)
         XCTAssertEqual(accounts[1].quotas.map(\.label), ["5h"])
-        XCTAssertTrue(accounts[1].details.isEmpty)
+        XCTAssertEqual(accounts[1].details.map(\.label), ["Yesterday"])
+        XCTAssertTrue(accounts[1].moreDetails.isEmpty)
     }
 
     func testDecodesUsageAsEmittedByTheBunAPI() throws {

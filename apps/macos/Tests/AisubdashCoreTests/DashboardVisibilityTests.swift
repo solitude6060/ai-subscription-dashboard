@@ -38,6 +38,22 @@ final class DashboardVisibilityTests: XCTestCase {
         XCTAssertEqual(store.nearLimitCount, 0)
     }
 
+    func testAccountWithOnlyFurtherDetailsIsVisibleByDefault() async {
+        let dashboard = UsageDashboard(accounts: [
+            UsageAccount(id: "manual", name: "Manual", quotas: []),
+            UsageAccount(
+                id: "grok", name: "Grok", quotas: [],
+                moreDetails: [UsageDetail(id: "0", label: "Pay as you go", value: "Disabled")]
+            ),
+        ])
+        let store = DashboardStore(preferences: InMemoryDashboardPreferences(), loadDashboard: { _ in dashboard })
+
+        await store.reload()
+
+        XCTAssertEqual(store.visibleAccounts.map(\.id), ["grok"])
+        XCTAssertEqual(store.hiddenAccountCount, 1)
+    }
+
     func testOverridesMatchExactAccountIDsAndPreserveServerOrder() async {
         let store = makeStore()
         await store.reload()

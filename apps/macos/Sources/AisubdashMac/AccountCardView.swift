@@ -60,7 +60,7 @@ struct AccountCardView: View {
                             .lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .layoutPriority(-1)
-                        Text(detail.value)
+                        Text(detail.value ?? "")
                             .fontWeight(.semibold)
                             .monospacedDigit()
                             .lineLimit(1)

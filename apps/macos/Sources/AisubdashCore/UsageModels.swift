@@ -68,16 +68,20 @@ public struct UsageQuota: Hashable, Sendable, Identifiable {
     }
 }
 
-/// A snapshot text line: a value without a limit, such as a credit balance.
+/// A snapshot text or badge line: a value without a limit, such as a credit balance, or an expiry.
 public struct UsageDetail: Hashable, Sendable, Identifiable {
     public let id: String
     public let label: String
-    public let value: String
+    public let value: String?
+    public let expiresAt: Date?
+    public let tone: String?
 
-    public init(id: String, label: String, value: String) {
+    public init(id: String, label: String, value: String? = nil, expiresAt: Date? = nil, tone: String? = nil) {
         self.id = id
         self.label = label
         self.value = value
+        self.expiresAt = expiresAt
+        self.tone = tone
     }
 }
 
@@ -86,6 +90,8 @@ public struct UsageAccount: Hashable, Sendable, Identifiable {
     public let name: String
     public let quotas: [UsageQuota]
     public let details: [UsageDetail]
+    /// Lines the web card shows behind Show Details.
+    public let moreDetails: [UsageDetail]
     public let observedAt: Date?
     public let refreshFailed: Bool
 
@@ -94,6 +100,7 @@ public struct UsageAccount: Hashable, Sendable, Identifiable {
         name: String,
         quotas: [UsageQuota],
         details: [UsageDetail] = [],
+        moreDetails: [UsageDetail] = [],
         observedAt: Date? = nil,
         refreshFailed: Bool = false
     ) {
@@ -101,6 +108,7 @@ public struct UsageAccount: Hashable, Sendable, Identifiable {
         self.name = name
         self.quotas = quotas
         self.details = details
+        self.moreDetails = moreDetails
         self.observedAt = observedAt
         self.refreshFailed = refreshFailed
     }
