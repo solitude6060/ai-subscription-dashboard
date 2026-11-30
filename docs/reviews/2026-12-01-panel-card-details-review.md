@@ -34,3 +34,21 @@ the same model in a separate context.
 | P10 | Sol, Opus | LOW | The guide says a quota-free account shows every value directly; "Choose Which Providers Appear" and the plan are not updated. | Confirmed. | Repair. |
 
 Transcripts: `openusage_webui-artifacts/reviews/panel-card-details-triple-r1/`.
+
+## Round 2 — `main..604c724`
+
+| Lane | Verdict |
+| --- | --- |
+| 1 Grok | APPROVE, no findings |
+| 2 Opus (substitute for Neon) | REQUEST_CHANGES: 1 MEDIUM, 1 LOW |
+| 3 Sol | No review: `You've hit your usage limit ... try again at 3:18 AM` (`codex.jsonl`). This Mac has no second Codex home (`~/.codex-family`), and the other two families are in use, so the lane reruns after the reset. |
+
+| ID | Lanes | Severity | Finding | Verified | Decision |
+| --- | --- | --- | --- | --- | --- |
+| P11 | Opus | MEDIUM | The P4 repair removes the `Account` badge of accounts that share a card. The web removes it only for the split and shows its text as the column heading (`accountHeading`). | Confirmed in `dashboard-page.tsx` (`AccountColumn`, `accountHeading`); the panel header shows only the account name. | Repair: the badge is left out of the line count only and stays in `details`. |
+| P12 | Opus | LOW | The grouping test does not isolate the enabled and has-lines conditions, and exact matching is tested for a text label only. | Confirmed. | Repair: a disabled sibling with lines, a sibling with an empty snapshot, and a badge label with a trailing space. |
+
+The P3 row lists five plugins; `copilot` and `opencode-go` also send a `Status: No usage data`
+badge. The P3 repair covers every badge.
+
+Transcripts: `openusage_webui-artifacts/reviews/panel-card-details-triple-r2/`.
