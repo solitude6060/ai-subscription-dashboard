@@ -3,6 +3,7 @@ import type { ProviderStatus, UsageRecord } from "../../../packages/core/src/typ
 import {
   accountHeading,
   lastUpdatedAt,
+  paceObservedAt,
   dashboardRecordsForProviders,
   groupProviderCards,
   orderCardGroups,
@@ -336,5 +337,24 @@ describe("lastUpdatedAt", () => {
   test("is absent when the only refresh failed", () => {
     expect(lastUpdatedAt({ ...base, lastRefreshAt: "2026-11-25T03:00:00.000Z", lastError: "failed" })).toBeUndefined();
     expect(lastUpdatedAt(undefined)).toBeUndefined();
+  });
+});
+
+describe("paceObservedAt", () => {
+  const status = {
+    providerId: "claude-code",
+    name: "Claude",
+    enabled: true,
+    detected: true,
+    lastSuccessAt: "2026-06-01T01:00:00.000Z",
+  } as ProviderStatus;
+
+  test("uses the snapshot start time when the card has one", () => {
+    expect(paceObservedAt("2026-06-01T00:30:00.000Z", status)).toBe("2026-06-01T00:30:00.000Z");
+  });
+
+  test("falls back to the last successful refresh when the snapshot has no start time", () => {
+    expect(paceObservedAt(undefined, status)).toBe("2026-06-01T01:00:00.000Z");
+    expect(paceObservedAt("   ", status)).toBe("2026-06-01T01:00:00.000Z");
   });
 });

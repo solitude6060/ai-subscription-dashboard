@@ -113,17 +113,16 @@ describe("progressPaceLabel", () => {
     });
   });
 
-  test("warns with the reset percent when the run-out time is not before the reset", () => {
-    // Half the limit is used halfway through the window, so the run-out time
-    // is not shorter than the time left before reset.
+  test("treats an exact 100% projection as on-track", () => {
+    // Halfway through a five-hour window, with half the limit used.
     expect(progressPaceLabel(paceWindow({
       used: 50,
       limit: 100,
-      periodMs: 10_000_000,
-      elapsedMs: 5_000_000,
+      periodMs: 18_000_000,
+      elapsedMs: 9_000_000,
     }))).toEqual({
       text: "At This Pace: 100% Used At Reset",
-      tone: "warning",
+      tone: "caution",
     });
   });
 
@@ -293,5 +292,91 @@ describe("progressPaceLabel", () => {
       text: "Runs Out In <1m · Before Reset",
       tone: "warning",
     });
+  });
+
+  test("keeps the reading's status and percent when the clock moves later", () => {
+    const period = paceWindow({
+      used: 46,
+      limit: 100,
+      periodMs: 10_000_000,
+      elapsedMs: 5_000_000,
+    });
+    const observedAt = new Date(PACE_NOW_MS).toISOString();
+    const atReading = {
+      text: "At This Pace: 92% Used At Reset",
+      tone: "caution" as const,
+    };
+    expect(progressPaceLabel({ ...period, observedAt })).toEqual(atReading);
+    // One million ms later the live clock would project 77% and fade to grey.
+    expect(progressPaceLabel({
+      ...period,
+      observedAt,
+      nowMs: PACE_NOW_MS + 1_000_000,
+    })).toEqual(atReading);
+  });
+
+  test("shrinks the run-out countdown by the age of the reading", () => {
+    const observedAt = new Date(PACE_NOW_MS).toISOString();
+    const period = {
+      used: 60,
+      limit: 100,
+      periodDurationMs: 16_200_000,
+      resetsAt: new Date(PACE_NOW_MS + 8_100_000).toISOString(),
+      observedAt,
+    };
+    expect(progressPaceLabel({ ...period, nowMs: PACE_NOW_MS })).toEqual({
+      text: "Runs Out In 1h 30m · Before Reset",
+      tone: "warning",
+    });
+    expect(progressPaceLabel({ ...period, nowMs: PACE_NOW_MS + 15 * 60_000 })).toEqual({
+      text: "Runs Out In 1h 15m · Before Reset",
+      tone: "warning",
+    });
+  });
+
+  test("says the limit is already reached when the reading's run-out time has passed", () => {
+    const period = {
+      used: 60,
+      limit: 100,
+      periodDurationMs: 16_200_000,
+      resetsAt: new Date(PACE_NOW_MS + 8_100_000).toISOString(),
+      observedAt: new Date(PACE_NOW_MS).toISOString(),
+    };
+    expect(progressPaceLabel({ ...period, nowMs: PACE_NOW_MS + 90 * 60_000 })).toEqual({
+      text: "At This Pace: Limit Reached By Now · Refresh For New Value",
+      tone: "warning",
+    });
+  });
+
+  test("uses the live clock when the observation time is missing, invalid, or later than now", () => {
+    const period = paceWindow({
+      used: 46,
+      limit: 100,
+      periodMs: 10_000_000,
+      elapsedMs: 5_000_000,
+    });
+    const live = {
+      text: "At This Pace: 92% Used At Reset",
+      tone: "caution" as const,
+    };
+    expect(progressPaceLabel(period)).toEqual(live);
+    expect(progressPaceLabel({ ...period, observedAt: undefined })).toEqual(live);
+    expect(progressPaceLabel({ ...period, observedAt: "" })).toEqual(live);
+    expect(progressPaceLabel({ ...period, observedAt: "not-a-date" })).toEqual(live);
+    expect(progressPaceLabel({
+      ...period,
+      observedAt: new Date(PACE_NOW_MS + 60_000).toISOString(),
+    })).toEqual(live);
+  });
+
+  test("hides the pace line when the reset is due at the live clock", () => {
+    const period = {
+      used: 60,
+      limit: 100,
+      periodDurationMs: 16_200_000,
+      resetsAt: new Date(PACE_NOW_MS + 8_100_000).toISOString(),
+      observedAt: new Date(PACE_NOW_MS).toISOString(),
+    };
+    expect(progressPaceLabel({ ...period, nowMs: PACE_NOW_MS + 8_100_000 })).toBeNull();
   });
 });

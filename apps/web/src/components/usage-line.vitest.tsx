@@ -54,4 +54,29 @@ describe("UsageLine pace forecast", () => {
     expect(document.querySelector(".usage-progress-pace")).toBeNull();
     expect(screen.getByText("Resets in 1h 0m")).toBeInTheDocument();
   });
+
+  test("passes the reading time through and keeps the reset label on the live clock", () => {
+    const periodMs = 16_200_000;
+    const elapsedMs = 8_100_000;
+    const ageMs = 15 * 60_000;
+    vi.setSystemTime(NOW_MS + ageMs);
+    render(
+      <UsageLine
+        observedAt={new Date(NOW_MS).toISOString()}
+        line={{
+          type: "progress",
+          label: "Session",
+          used: 60,
+          limit: 100,
+          format: { kind: "percent" },
+          resetsAt: new Date(NOW_MS + (periodMs - elapsedMs)).toISOString(),
+          periodDurationMs: periodMs,
+        }}
+      />,
+    );
+
+    const pace = screen.getByText("Runs Out In 1h 15m · Before Reset");
+    expect(pace).toHaveClass("warning");
+    expect(screen.getByText("Resets in 2h 0m")).toBeInTheDocument();
+  });
 });
