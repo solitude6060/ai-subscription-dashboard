@@ -70,4 +70,12 @@ Transcripts: `openusage_webui-artifacts/reviews/panel-card-details-triple-r2/`.
 | P17 | Sol | LOW | The badge-only visibility tests put the badge in `details` only; a `valueCount` that stopped filtering badges in `moreDetails` would pass. | Confirmed. | Repair: test fixture. |
 | P18 | Sol | LOW | The guide describes the expiry colors as live thresholds; the color comes from the tone stored in the latest snapshot, and only the countdown follows the clock. | Confirmed: `expiryTint` reads `detail.tone`; the web `resetCreditExpiryView` also uses the stored tone. | Repair: guide wording. The panel keeps the web behavior. |
 
-Transcripts: `openusage_webui-artifacts/reviews/panel-card-details-triple-r3/`.
+Sol re-reviewed the remediation `9ead95f..3bdb6e4`: APPROVE, 2 LOW. This was the one remediation
+re-review; the two repairs below follow without another round.
+
+| ID | Lanes | Severity | Finding | Verified | Decision |
+| --- | --- | --- | --- | --- | --- |
+| P19 | Sol | LOW | The P17 fixture badge has no value, so a `valueCount` that counted badges with a value would still pass; the Grok `Pay as you go` badge carries text such as `Disabled`. | Confirmed (`plugins/grok/plugin.js:338-342`). | Repair: badge value in the fixture. |
+| P20 | Sol | LOW | The P18 guide wording says "less than a day" where the Codex plugin assigns `urgent` at one day or less, and omits that the color turns muted at expiry. | Confirmed (`plugins/codex/plugin.js:400-405`, `expiryTint`, `resetCreditExpiryView`). | Repair: guide wording. |
+
+Transcripts: `openusage_webui-artifacts/reviews/panel-card-details-triple-r3/` (`codex-remediation.jsonl` for the re-review).
