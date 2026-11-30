@@ -8,6 +8,8 @@ A local-first WebUI dashboard for AI coding usage on Ubuntu/Linux.
 
 ## What It Supports
 
+A dashboard progress line with a reset time and a window length shows a pace forecast under the reset label, projecting the average speed since the window started through to the reset.
+
 - Amp via the original OpenUsage plugin adapter
 - Antigravity via the original OpenUsage plugin adapter — optional **Provider Accounts** for multiple CLI/IDE homes, including `~/.agy-homes/*` and the default local CLI home (`~`)
 - Claude Code via the original OpenUsage plugin adapter — optional **Provider Accounts** for multiple `CLAUDE_CONFIG_DIR` homes

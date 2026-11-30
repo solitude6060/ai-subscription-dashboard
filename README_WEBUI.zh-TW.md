@@ -16,6 +16,8 @@ http://127.0.0.1:6736
 
 ## 目前支援
 
+儀表板的進度列若有重置時間與視窗長度，會在重置標籤下方顯示一行使用速度預估，以視窗開始後的平均速度推算到重置時的用量。
+
 - Amp via 原本 OpenUsage plugin adapter
 - Antigravity via 原本 OpenUsage plugin adapter（可選 **Provider Accounts** 追蹤多個 CLI／IDE 家目錄，含 `~/.agy-homes/*` 與預設本機 CLI 家目錄 `~`）
 - Claude Code via 原本 OpenUsage plugin adapter（可選 **Provider Accounts** 追蹤多個 `CLAUDE_CONFIG_DIR`）
