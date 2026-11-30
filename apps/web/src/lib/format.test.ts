@@ -6,6 +6,7 @@ import {
   formatNumber,
   formatOptionalMoney,
   formatOptionalNumber,
+  linesFromRaw,
   progressPaceLabel,
   progressResetLabel,
 } from "./format";
@@ -378,5 +379,15 @@ describe("progressPaceLabel", () => {
       observedAt: new Date(PACE_NOW_MS).toISOString(),
     };
     expect(progressPaceLabel({ ...period, nowMs: PACE_NOW_MS + 8_100_000 })).toBeNull();
+  });
+});
+
+describe("linesFromRaw quota records", () => {
+  test("keeps the window length so a MiniMax quota line can show a pace", () => {
+    const lines = linesFromRaw({
+      planName: "Plus",
+      quota: { format: "count", used: 30, limit: 100, suffix: "prompts", resetsAt: "2026-06-01T05:00:00.000Z", periodDurationMs: 5 * 3_600_000 },
+    });
+    expect(lines[0]).toMatchObject({ type: "progress", resetsAt: "2026-06-01T05:00:00.000Z", periodDurationMs: 18_000_000 });
   });
 });

@@ -349,12 +349,17 @@ describe("paceObservedAt", () => {
     lastSuccessAt: "2026-06-01T01:00:00.000Z",
   } as ProviderStatus;
 
-  test("uses the snapshot start time when the card has one", () => {
-    expect(paceObservedAt("2026-06-01T00:30:00.000Z", status)).toBe("2026-06-01T00:30:00.000Z");
+  test("uses the last successful refresh, not the record start, which can be a quota window start", () => {
+    // MiniMax stores the quota window start in startedAt; the reading is the refresh.
+    expect(paceObservedAt(status)).toBe("2026-06-01T01:00:00.000Z");
   });
 
-  test("falls back to the last successful refresh when the snapshot has no start time", () => {
-    expect(paceObservedAt(undefined, status)).toBe("2026-06-01T01:00:00.000Z");
-    expect(paceObservedAt("   ", status)).toBe("2026-06-01T01:00:00.000Z");
+  test("uses the last refresh when it did not fail and no success time is stored", () => {
+    const legacy = { ...status, lastSuccessAt: undefined, lastRefreshAt: "2026-06-01T02:00:00.000Z" } as ProviderStatus;
+    expect(paceObservedAt(legacy)).toBe("2026-06-01T02:00:00.000Z");
+  });
+
+  test("has no reading time without a provider status", () => {
+    expect(paceObservedAt(undefined)).toBeUndefined();
   });
 });
