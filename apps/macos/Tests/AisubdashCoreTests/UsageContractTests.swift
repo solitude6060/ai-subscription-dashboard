@@ -442,6 +442,7 @@ final class UsageContractTests: XCTestCase {
               "lines": [
                 { "type": "progress", "label": "Total usage", "used": 4, "limit": 100 },
                 { "type": "text", "label": "Today ", "value": "$1.00" },
+                { "type": "badge", "label": "Status ", "text": "Active" },
                 { "type": "text", "label": "grok-bot-default", "value": "$42.72" },
                 { "type": "text", "label": "grok-bot-default", "value": "$71.02" }
               ]
@@ -457,17 +458,21 @@ final class UsageContractTests: XCTestCase {
         XCTAssertEqual(accounts[0].moreDetails.map(\.label), ["Yesterday"])
         // The web matches the label exactly, so "Today " is not a summary line.
         XCTAssertTrue(accounts[1].details.isEmpty)
-        XCTAssertEqual(accounts[1].moreDetails.map(\.label), ["Today", "grok-bot-default", "grok-bot-default"])
-        XCTAssertEqual(Set(accounts[1].moreDetails.map(\.id)).count, 3)
+        XCTAssertEqual(
+            accounts[1].moreDetails.map(\.label), ["Today", "Status", "grok-bot-default", "grok-bot-default"]
+        )
+        XCTAssertEqual(Set(accounts[1].moreDetails.map(\.id)).count, 4)
     }
 
-    func testGroupedAccountsDropAccountBadgesBeforeTheSplit() throws {
+    func testGroupedAccountsLeaveAccountBadgesOutOfTheLineCountOnly() throws {
         let providers = Data("""
         [
           { "providerId": "antigravity:a", "name": "Antigravity · a", "enabled": true },
           { "providerId": "antigravity:b", "name": "Antigravity · b", "enabled": true },
           { "providerId": "zai", "name": "Z.ai", "enabled": true },
-          { "providerId": "zai:spare", "name": "Z.ai · spare", "enabled": true }
+          { "providerId": "zai:spare", "name": "Z.ai · spare", "enabled": true },
+          { "providerId": "zai:empty", "name": "Z.ai · empty", "enabled": true },
+          { "providerId": "zai:off", "name": "Z.ai · off", "enabled": false }
         ]
         """.utf8)
         let lines = """
@@ -482,18 +487,23 @@ final class UsageContractTests: XCTestCase {
         [
           { "providerId": "antigravity:a", "raw": { "lines": \(lines) } },
           { "providerId": "antigravity:b", "raw": { "lines": \(lines) } },
-          { "providerId": "zai", "raw": { "lines": \(lines) } }
+          { "providerId": "zai", "raw": { "lines": \(lines) } },
+          { "providerId": "zai:empty", "raw": {} },
+          { "providerId": "zai:off", "raw": { "lines": \(lines) } }
         ]
         """.utf8)
 
         let accounts = try UsageContractDecoder.decode(providersData: providers, snapshotsData: snapshots).accounts
 
-        // Two Antigravity accounts share a web card, which drops the Account badge, leaving three lines.
+        // Two Antigravity accounts share a web card. Each column leaves the Account badge out of the
+        // split, so three lines show directly, and shows the badge text as its heading.
         for grouped in accounts.prefix(2) {
-            XCTAssertEqual(grouped.details.map(\.label), ["Foo"])
+            XCTAssertEqual(grouped.details.map(\.label), ["Account", "Foo"])
+            XCTAssertEqual(grouped.details.first?.value, "someone")
             XCTAssertTrue(grouped.moreDetails.isEmpty)
         }
-        // Z.ai has one account with a snapshot, so its card keeps the badge and splits four lines.
+        // Z.ai has one enabled account with card lines (zai:spare has no snapshot, zai:empty no lines,
+        // zai:off is disabled), so its card counts the badge and splits four lines.
         XCTAssertEqual(accounts[2].details.map(\.label), ["Account"])
         XCTAssertEqual(accounts[2].moreDetails.map(\.label), ["Foo"])
     }
