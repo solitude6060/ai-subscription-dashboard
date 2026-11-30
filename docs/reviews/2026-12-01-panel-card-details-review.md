@@ -52,3 +52,18 @@ The P3 row lists five plugins; `copilot` and `opencode-go` also send a `Status: 
 badge. The P3 repair covers every badge.
 
 Transcripts: `openusage_webui-artifacts/reviews/panel-card-details-triple-r2/`.
+
+## Round 3 — `main..ddbf9fa`
+
+| Lane | Verdict |
+| --- | --- |
+| 1 Grok | APPROVE, no findings |
+| 2 Opus (substitute for Neon) | APPROVE, 2 LOW |
+| 3 Sol | Pending: scheduled after the usage reset; rescheduled against the commit that adds P13 and P14. |
+
+| ID | Lanes | Severity | Finding | Verified | Decision |
+| --- | --- | --- | --- | --- | --- |
+| P13 | Opus | LOW | No test covers the `raw.quota` branch of `hasCardLines`, which decides card grouping. | Confirmed by a mutation check: removing the branch left every test passing. | Repair: test fixture. |
+| P14 | Opus | LOW | The fix log names the round 1 test and behavior in the P4 and P9 rows and gives no hashes for round 2. | Confirmed. | Repair. |
+
+Transcripts: `openusage_webui-artifacts/reviews/panel-card-details-triple-r3/`.

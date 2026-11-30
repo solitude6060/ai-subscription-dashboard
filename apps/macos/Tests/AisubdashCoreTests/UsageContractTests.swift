@@ -472,7 +472,9 @@ final class UsageContractTests: XCTestCase {
           { "providerId": "zai", "name": "Z.ai", "enabled": true },
           { "providerId": "zai:spare", "name": "Z.ai · spare", "enabled": true },
           { "providerId": "zai:empty", "name": "Z.ai · empty", "enabled": true },
-          { "providerId": "zai:off", "name": "Z.ai · off", "enabled": false }
+          { "providerId": "zai:off", "name": "Z.ai · off", "enabled": false },
+          { "providerId": "kimi", "name": "Kimi", "enabled": true },
+          { "providerId": "kimi:quota", "name": "Kimi · quota", "enabled": true }
         ]
         """.utf8)
         let lines = """
@@ -489,7 +491,9 @@ final class UsageContractTests: XCTestCase {
           { "providerId": "antigravity:b", "raw": { "lines": \(lines) } },
           { "providerId": "zai", "raw": { "lines": \(lines) } },
           { "providerId": "zai:empty", "raw": {} },
-          { "providerId": "zai:off", "raw": { "lines": \(lines) } }
+          { "providerId": "zai:off", "raw": { "lines": \(lines) } },
+          { "providerId": "kimi", "raw": { "lines": \(lines) } },
+          { "providerId": "kimi:quota", "raw": { "quota": { "used": 1, "limit": 100 } } }
         ]
         """.utf8)
 
@@ -506,6 +510,10 @@ final class UsageContractTests: XCTestCase {
         // zai:off is disabled), so its card counts the badge and splits four lines.
         XCTAssertEqual(accounts[2].details.map(\.label), ["Account"])
         XCTAssertEqual(accounts[2].moreDetails.map(\.label), ["Foo"])
+        // A sibling with only a quota also shares the web card.
+        let kimi = accounts.first { $0.id == "kimi" }
+        XCTAssertEqual(kimi?.details.map(\.label), ["Account", "Foo"])
+        XCTAssertEqual(kimi?.moreDetails.isEmpty, true)
     }
 
     func testDecodesPlanAndRegionOfAQuotaSnapshotAndFlagsBadges() throws {
