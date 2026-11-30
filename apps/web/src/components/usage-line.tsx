@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { resetCreditExpiryView, plainBadgeText } from "../provider-ui";
-import { formatDate, formatNumber, formatRelativeTime, isPlainObject, progressResetLabel } from "../lib/format";
+import { formatDate, formatNumber, formatRelativeTime, isPlainObject, progressPaceLabel, progressResetLabel } from "../lib/format";
 
 type ChartPoint = {
   label: string;
@@ -96,6 +96,7 @@ export function UsageLine({ line }: { line: Record<string, unknown> }) {
     const resetsAt = typeof line.resetsAt === "string" ? line.resetsAt : undefined;
     const periodDurationMs = typeof line.periodDurationMs === "number" ? line.periodDurationMs : undefined;
     const resetLabel = progressResetLabel({ resetsAt, periodDurationMs, used });
+    const paceLabel = progressPaceLabel({ used, limit, resetsAt, periodDurationMs });
 
     let usageText: string;
     if (formatKind === "percent") {
@@ -124,6 +125,9 @@ export function UsageLine({ line }: { line: Record<string, unknown> }) {
           <div className="usage-progress-reset">
             {resetLabel}
           </div>
+        ) : null}
+        {paceLabel ? (
+          <div className={`usage-progress-pace ${paceLabel.tone}`}>{paceLabel.text}</div>
         ) : null}
       </div>
     );

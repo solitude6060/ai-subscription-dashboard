@@ -1,4 +1,5 @@
 import type { UsageRecord } from "../../../../packages/core/src/types";
+import { calculatePaceStatus } from "../../../../src/lib/pace-status";
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -100,6 +101,66 @@ export function progressResetLabel(input: {
     return "Window Starts On Next Use";
   }
   return null;
+}
+
+function formatPaceDuration(deltaMs: number): string | null {
+  // Same compact form as formatCompactDuration in src/lib/pace-tooltip.ts.
+  if (!Number.isFinite(deltaMs) || deltaMs <= 0) return null;
+  const totalSeconds = Math.floor(deltaMs / 1000);
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const totalHours = Math.floor(totalMinutes / 60);
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  const minutes = totalMinutes % 60;
+  if (days > 0) return `${days}d ${hours}h`;
+  if (totalHours > 0) return `${totalHours}h ${minutes}m`;
+  if (totalMinutes > 0) return `${totalMinutes}m`;
+  return "<1m";
+}
+
+export function progressPaceLabel(input: {
+  used?: number | null;
+  limit?: number | null;
+  resetsAt?: string | null;
+  periodDurationMs?: number | null;
+  nowMs?: number;
+}): { text: string; tone: "warning" | "caution" | "muted" } | null {
+  const nowMs = input.nowMs ?? Date.now();
+  if (typeof input.resetsAt !== "string" || input.resetsAt.trim() === "") return null;
+  const resetsAtMs = new Date(input.resetsAt).getTime();
+  if (!Number.isFinite(resetsAtMs)) return null;
+
+  const periodDurationMs = input.periodDurationMs;
+  if (typeof periodDurationMs !== "number" || !Number.isFinite(periodDurationMs) || periodDurationMs <= 0) {
+    return null;
+  }
+
+  const used = input.used;
+  const limit = input.limit;
+  if (typeof used !== "number" || !Number.isFinite(used) || used <= 0) return null;
+  if (typeof limit !== "number" || !Number.isFinite(limit) || used >= limit) return null;
+
+  const pace = calculatePaceStatus(used, limit, resetsAtMs, periodDurationMs, nowMs);
+  if (!pace || pace.projectedUsage === 0) return null;
+
+  const percent = Math.min(100, Math.round((pace.projectedUsage / limit) * 100));
+  const percentText = `At This Pace: ${percent}% Used At Reset`;
+
+  if (pace.status === "behind") {
+    // Port of getRunsOutDurationText in src/lib/pace-tooltip.ts.
+    const rate = pace.projectedUsage / periodDurationMs;
+    let duration: string | null = null;
+    if (rate > 0) {
+      const etaMs = (limit - used) / rate;
+      const remainingMs = resetsAtMs - nowMs;
+      if (etaMs > 0 && etaMs < remainingMs) duration = formatPaceDuration(etaMs);
+    }
+    if (duration) return { text: `Runs Out In ${duration} · Before Reset`, tone: "warning" };
+    return { text: percentText, tone: "warning" };
+  }
+
+  if (pace.status === "on-track") return { text: percentText, tone: "caution" };
+  return { text: percentText, tone: "muted" };
 }
 
 export function formatRelativeTime(isoString: string, nowMs = Date.now()): string {

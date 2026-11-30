@@ -113,6 +113,24 @@
   font-variant-numeric: tabular-nums;
 }
 
+.usage-progress-pace {
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-progress-pace.warning {
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.usage-progress-pace.caution {
+  color: var(--caution);
+}
+
+.usage-progress-pace.muted {
+  color: var(--muted);
+}
+
 /* Reset-credit expiry line: a header (label + live-countdown urgency pill) over the
    exact expiry date — mirrors the progress line so the pill is not a direct
    `.usage-text-line > span:last-child`, letting its urgency color win. */
