@@ -59,11 +59,15 @@ Transcripts: `openusage_webui-artifacts/reviews/panel-card-details-triple-r2/`.
 | --- | --- |
 | 1 Grok | APPROVE, no findings |
 | 2 Opus (substitute for Neon) | APPROVE, 2 LOW |
-| 3 Sol | Pending: scheduled after the usage reset; rescheduled against the commit that adds P13 and P14. |
+| 3 Sol | APPROVE, 4 LOW (reviewed `main..9ead95f`, which includes the P13 and P14 repairs) |
 
 | ID | Lanes | Severity | Finding | Verified | Decision |
 | --- | --- | --- | --- | --- | --- |
 | P13 | Opus | LOW | No test covers the `raw.quota` branch of `hasCardLines`, which decides card grouping. | Confirmed by a mutation check: removing the branch left every test passing. | Repair: test fixture. |
 | P14 | Opus | LOW | The fix log names the round 1 test and behavior in the P4 and P9 rows and gives no hashes for round 2. | Confirmed. | Repair. |
+| P15 | Sol | LOW | A long `Account` badge value, such as an email, is limited to one line with no tooltip; the web column heading has `title={heading}`. | Confirmed: `DetailRowView` sets `.help` only on expiry rows. | Repair: tooltip with the full value. |
+| P16 | Sol | LOW | No test covers a sibling whose snapshot has `raw.lines: []`; the web and the panel both count it toward the card group. | Confirmed: the fixture uses `raw: {}` only (`dashboardRecordsForProviders` checks `Array.isArray`). | Repair: test fixture. |
+| P17 | Sol | LOW | The badge-only visibility tests put the badge in `details` only; a `valueCount` that stopped filtering badges in `moreDetails` would pass. | Confirmed. | Repair: test fixture. |
+| P18 | Sol | LOW | The guide describes the expiry colors as live thresholds; the color comes from the tone stored in the latest snapshot, and only the countdown follows the clock. | Confirmed: `expiryTint` reads `detail.tone`; the web `resetCreditExpiryView` also uses the stored tone. | Repair: guide wording. The panel keeps the web behavior. |
 
 Transcripts: `openusage_webui-artifacts/reviews/panel-card-details-triple-r3/`.
