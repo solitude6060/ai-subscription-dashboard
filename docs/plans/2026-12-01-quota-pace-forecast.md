@@ -31,9 +31,10 @@ upstream.
 For a `progress` line that has `resetsAt` and `periodDurationMs`, and when the other conditions
 below are met, the card shows one pace line under the reset label.
 
-The pace is computed at the reading. The dashboard passes the provider
-snapshot record's `startedAt` when the card has it, and otherwise `lastUpdatedAt(status)` (the
-last successful refresh). `calculatePaceStatus` receives that observation time. A missing,
+The pace is computed at the reading. The dashboard passes `lastUpdatedAt(status)`, the last
+successful refresh, which is when the reading on screen was taken (a failed refresh writes no new
+record). A record's `startedAt` is not used: for plugin snapshots it is the same refresh, but the
+native MiniMax provider stores the quota window start there. `calculatePaceStatus` receives that observation time. A missing,
 invalid, or future `observedAt` falls back to `nowMs`. The reset label stays on the live clock.
 The run-out moment is fixed at the reading: `etaFromReading = (limit - used) / (projectedUsage /
 periodDurationMs)`, then `runOutAtMs = observedAtMs + etaFromReading`. The countdown is
@@ -55,7 +56,9 @@ Copy uses title case, matching the existing card labels.
 Plugins that emit `periodDurationMs`, verified by search of `plugins/*/plugin.js` on
 2026-12-01: Amp, Antigravity, Claude, Codex, Copilot, Cursor, Devin, Factory, Grok, JetBrains
 AI Assistant, Kimi, MiniMax, Ollama, OpenCode Go, Synthetic, Z.ai. The mock plugin also sets
-the field on fixture lines.
+the field on fixture lines. The native MiniMax provider (the one the WebUI registers) stores a
+`raw.quota` record with `resetsAt` and `periodDurationMs`; `linesFromRaw` keeps both on the progress
+line, so the MiniMax card gets a pace line too.
 
 ### Known limits (deferred, not enabled on the owner's deployment)
 
