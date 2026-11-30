@@ -57,10 +57,11 @@ quotas, a card shows the same values the Web dashboard card shows directly, such
 today's spend or the Google Colab compute-unit balance. The values the Web card keeps
 behind **Show Details**, such as rate limit resets, reset credit expiry and per-model
 shares, are under **Details** at the bottom of the card; select it to expand. An
-expiry shows a live countdown. As on the Web card, its color comes from the latest
-reading: red when the expiry was less than a day away, orange within three days and
-darker within a week. Hover over it for the exact time, or over a cut-off value to
-read it in full. Charts appear only on the Web
+expiry shows a live countdown. As on the Web card, while the credit is active its
+color comes from the latest reading: red when one day or less remained, orange for
+three days or less and darker for seven days or less. Once it expires, the row shows
+**Expired** in a muted color. Hover over the countdown for the exact time, or over a cut-off
+value to read it in full. Charts appear only on the Web
 dashboard. Text values cannot be pinned. Each quota shows
 usage and a reset countdown when available. Dollar quotas show both the amount used
 and the limit. Hover over the countdown for the exact reset time. The account

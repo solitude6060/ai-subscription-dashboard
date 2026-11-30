@@ -56,3 +56,14 @@ Sol reviewed `main..9ead95f` after these repairs and approved with four LOW find
 | P18 | The guide described the expiry colors as thresholds against the current time; the color comes from the tone in the latest snapshot. | Guide reworded: live countdown, color from the latest reading as on the web card. | None: document. | `docs/macos-menu-bar.md` |
 
 Test commit `95c04db`; repair commit `7941d04` (69 tests pass). App build: `~/Applications/aisubdash-carddetails-r4`.
+
+Sol re-reviewed the remediation `9ead95f..3bdb6e4` and approved with two LOW findings, repaired
+without another review round (one remediation re-review per target).
+
+| ID | Reproduction | Repair | Tests | Files |
+| --- | --- | --- | --- | --- |
+| P19 | With `valueCount` counting badges in `moreDetails` that have a value, the P17 fixture (a badge without a value) passed. | The fixture badge has the value `Disabled`, as the Grok `Pay as you go` badge does. With the mutation, the test fails 3 assertions. No source change. | `testFurtherDetailsMakeAnAccountVisibleAndBadgesAloneDoNot` | `DashboardVisibilityTests.swift` |
+| P20 | The guide said "less than a day" where the Codex plugin assigns `urgent` at one day or less, and did not say that the row turns muted at expiry. | Guide: thresholds "or less", color from the latest reading while the credit is active, **Expired** in a muted color afterwards. | None: document. | `docs/macos-menu-bar.md` |
+
+Test commit `bcbfc77`; the guide wording lands with this fix log entry (69 tests pass). The panel code
+is unchanged since the r4 build.
