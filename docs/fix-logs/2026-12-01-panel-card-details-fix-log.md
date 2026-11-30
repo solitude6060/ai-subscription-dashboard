@@ -45,3 +45,14 @@ pass). App build: `~/Applications/aisubdash-carddetails-r3`.
 | --- | --- | --- | --- | --- |
 | P13 | With the `raw.quota` branch of `hasCardLines` removed, every test passed. | A Kimi account with lines and a sibling with only a quota: the account shares a card and keeps all lines in `details`. With the branch removed, the test fails 2 assertions (mutation check); with it, the test passes. No source change. | `testGroupedAccountsLeaveAccountBadgesOutOfTheLineCountOnly` | `UsageContractTests.swift` |
 | P14 | The P4 and P9 rows named the round 1 test and behavior; the round 2 line had no commit hashes. | Rows annotated; hashes added. | None: document. | this file |
+
+Sol reviewed `main..9ead95f` after these repairs and approved with four LOW findings.
+
+| ID | Reproduction | Repair | Tests | Files |
+| --- | --- | --- | --- | --- |
+| P15 | An `Account` badge with a long email in the 400-point panel: the value is limited to one line and has no tooltip. | The value row shows the full value as a tooltip. | None: XCTest has no menu bar panel. | `AccountCardView.swift` |
+| P16 | With `hasCardLines` requiring a non-empty `lines` array, every test passed. | A Copilot account with lines and a sibling with `raw.lines: []`: the account shares a card. With the mutation, the test fails 2 assertions. No source change. | `testGroupedAccountsLeaveAccountBadgesOutOfTheLineCountOnly` | `UsageContractTests.swift` |
+| P17 | With `valueCount` counting badges in `moreDetails` as values, every test passed. | An account whose only detail is a badge in `moreDetails` stays hidden with a value count of zero. With the mutation, the test fails 3 assertions. No source change. | `testFurtherDetailsMakeAnAccountVisibleAndBadgesAloneDoNot` | `DashboardVisibilityTests.swift` |
+| P18 | The guide described the expiry colors as thresholds against the current time; the color comes from the tone in the latest snapshot. | Guide reworded: live countdown, color from the latest reading as on the web card. | None: document. | `docs/macos-menu-bar.md` |
+
+Test commit `95c04db`; repair commit `7941d04` (69 tests pass). App build: `~/Applications/aisubdash-carddetails-r4`.
