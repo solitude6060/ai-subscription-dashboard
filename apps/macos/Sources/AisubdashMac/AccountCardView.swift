@@ -168,6 +168,7 @@ private struct DetailRowView: View {
                     .fontWeight(.semibold)
                     .monospacedDigit()
                     .lineLimit(1)
+                    .help(value)
             }
         }
         .font(.callout)
