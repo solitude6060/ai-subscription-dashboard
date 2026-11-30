@@ -280,7 +280,7 @@ public final class DashboardStore {
     }
 
     public func isAccountVisible(_ account: UsageAccount) -> Bool {
-        visibilityOverrides[account.id] ?? !(account.quotas.isEmpty && account.details.isEmpty)
+        visibilityOverrides[account.id] ?? account.hasReading
     }
 
     public func setAccountVisibility(_ isVisible: Bool, providerID: String) {

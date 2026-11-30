@@ -32,7 +32,7 @@ struct ProviderVisibilitySettings: View {
     }
 
     private func providerList(_ accounts: [UsageAccount]) -> some View {
-        let isEmpty: (UsageAccount) -> Bool = { $0.quotas.isEmpty && $0.details.isEmpty }
+        let isEmpty: (UsageAccount) -> Bool = { !$0.hasReading }
         let ordered = accounts.filter { !isEmpty($0) } + accounts.filter(isEmpty)
         return ScrollView {
             VStack(alignment: .leading, spacing: 8) {
@@ -76,7 +76,9 @@ struct ProviderVisibilitySettings: View {
 
     private func providerStatus(_ account: UsageAccount) -> String {
         ProviderCountFormatter.status(
-            quotas: account.quotas.count, details: account.details.count, refreshFailed: account.refreshFailed
+            quotas: account.quotas.count,
+            details: account.details.count + account.moreDetails.count,
+            refreshFailed: account.refreshFailed
         )
     }
 }

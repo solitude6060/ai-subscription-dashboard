@@ -112,6 +112,11 @@ public struct UsageAccount: Hashable, Sendable, Identifiable {
         self.observedAt = observedAt
         self.refreshFailed = refreshFailed
     }
+
+    /// True when the account reports a quota or a value.
+    public var hasReading: Bool {
+        !quotas.isEmpty || !details.isEmpty || !moreDetails.isEmpty
+    }
 }
 
 public struct UsageDashboard: Hashable, Sendable {
@@ -176,9 +181,7 @@ enum UsageContractDecoder {
                 ?? (refreshFailed ? nil : parseISO8601(obj["lastRefreshAt"]))
             let observedAt = snapshotTime.map { max($0, successTime ?? $0) }
             let quotas = snapshot.map { decodeQuotas(from: $0, providerId: providerId) } ?? []
-            // Accounts with quotas carry many secondary text lines; the compact panel shows
-            // text lines only for an account that has nothing else, three at most.
-            let details = quotas.isEmpty ? Array((snapshot.map(decodeDetails) ?? []).prefix(3)) : []
+            let (details, moreDetails) = snapshot.map(decodeDetails) ?? ([], [])
 
             accounts.append(
                 UsageAccount(
@@ -186,6 +189,7 @@ enum UsageContractDecoder {
                     name: name,
                     quotas: quotas,
                     details: details,
+                    moreDetails: moreDetails,
                     observedAt: observedAt,
                     refreshFailed: refreshFailed
                 )
@@ -253,18 +257,46 @@ enum UsageContractDecoder {
         return []
     }
 
-    private static func decodeDetails(from snapshot: [String: JSONValue]) -> [UsageDetail] {
-        guard case .object(let raw) = snapshot["raw"], case .array(let lines) = raw["lines"] else { return [] }
-        return lines.enumerated().compactMap { index, line in
-            guard case .object(let obj) = line,
-                  nonEmptyString(obj["type"]) == "text",
-                  let label = nonEmptyString(obj["label"]),
-                  let value = nonEmptyString(obj["value"])
-            else {
-                return nil
+    // The web card split (`splitDashboardLines` in apps/web/src/pages/dashboard-page.tsx): a snapshot
+    // with more than three lines shows these labels directly and the rest behind Show Details.
+    private static let summaryTextLabels: Set<String> = ["Today", "Included Spend"]
+    private static let summaryBadgeLabels: Set<String> = ["Status", "Account"]
+
+    private static func decodeDetails(
+        from snapshot: [String: JSONValue]
+    ) -> (details: [UsageDetail], moreDetails: [UsageDetail]) {
+        guard case .object(let raw) = snapshot["raw"], case .array(let lines) = raw["lines"] else { return ([], []) }
+        var details: [UsageDetail] = []
+        var moreDetails: [UsageDetail] = []
+        for (index, line) in lines.enumerated() {
+            guard case .object(let obj) = line, let label = nonEmptyString(obj["label"]) else { continue }
+            let id = "\(index):\(label)"
+            let detail: UsageDetail
+            let isSummary: Bool
+            switch nonEmptyString(obj["type"]) {
+            case "text":
+                guard let value = nonEmptyString(obj["value"]) else { continue }
+                detail = UsageDetail(id: id, label: label, value: value)
+                isSummary = summaryTextLabels.contains(label)
+            case "badge":
+                detail = UsageDetail(
+                    id: id,
+                    label: label,
+                    value: nonEmptyString(obj["text"]),
+                    expiresAt: parseISO8601(obj["expiresAt"]),
+                    tone: nonEmptyString(obj["tone"])
+                )
+                isSummary = summaryBadgeLabels.contains(label)
+            default:
+                continue
             }
-            return UsageDetail(id: "\(index):\(label)", label: label, value: value)
+            if lines.count <= 3 || isSummary {
+                details.append(detail)
+            } else {
+                moreDetails.append(detail)
+            }
         }
+        return (details, moreDetails)
     }
 
     private struct ParsedQuota {
