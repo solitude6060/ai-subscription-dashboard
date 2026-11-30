@@ -8,7 +8,7 @@ A local-first WebUI dashboard for AI coding usage on Ubuntu/Linux.
 
 ## What It Supports
 
-A dashboard progress line with a reset time and a window length shows a pace forecast under the reset label, projecting the average speed since the window started through to the reset.
+A dashboard progress line shows a pace forecast under the reset label when the conditions are met. Details are in the Traditional Chinese user guide, section 5.1 (`docs/USER_GUIDE_WEBUI.zh-TW.md`).
 
 - Amp via the original OpenUsage plugin adapter
 - Antigravity via the original OpenUsage plugin adapter — optional **Provider Accounts** for multiple CLI/IDE homes, including `~/.agy-homes/*` and the default local CLI home (`~`)

@@ -28,13 +28,22 @@ upstream.
 
 ## Behaviour
 
-For a `progress` line that has `resetsAt` and `periodDurationMs`, the card shows one pace line
-under the reset label:
+For a `progress` line that has `resetsAt` and `periodDurationMs`, and when the other conditions
+below are met, the card shows one pace line under the reset label.
+
+The pace is computed at the reading. The dashboard passes the provider
+snapshot record's `startedAt` when the card has it, and otherwise `lastUpdatedAt(status)` (the
+last successful refresh). `calculatePaceStatus` receives that observation time. A missing,
+invalid, or future `observedAt` falls back to `nowMs`. The reset label stays on the live clock.
+The run-out moment is fixed at the reading: `etaFromReading = (limit - used) / (projectedUsage /
+periodDurationMs)`, then `runOutAtMs = observedAtMs + etaFromReading`. The countdown is
+`runOutAtMs - nowMs`. The pace line stays hidden when the reset is due at `nowMs`.
 
 | Upstream status | Condition | Text | Tone |
 | --- | --- | --- | --- |
-| `behind` | runs-out duration shorter than the time to reset | `Runs Out In 1d 4h · Before Reset` | warning (red) |
-| `behind` | otherwise | `At This Pace: 100% Used At Reset` | warning |
+| `behind` | `runOutAtMs` is before the reset and still ahead of now | `Runs Out In 1d 4h · Before Reset` | warning (red) |
+| `behind` | `runOutAtMs` is before the reset and already at or before now | `At This Pace: Limit Reached By Now · Refresh For New Value` | warning (red) |
+| `behind` | otherwise | `At This Pace: 100% Used At Reset` | warning. Defensive fallback: exact arithmetic does not reach this row |
 | `on-track` | | `At This Pace: 92% Used At Reset` | caution (amber) |
 | `ahead` | projected usage above 0 | `At This Pace: 41% Used At Reset` | muted |
 
@@ -43,7 +52,16 @@ yet, less than 5% of the window has elapsed, or the reset is due. The percent is
 `projectedUsage / limit`, clamped to 100, so it works for percent, dollar and count lines.
 Copy uses title case, matching the existing card labels.
 
-Lines with these fields today: Claude, Codex, Antigravity, Cursor, GitHub Copilot, Amp.
+Plugins that emit `periodDurationMs`, verified by search of `plugins/*/plugin.js` on
+2026-12-01: Amp, Antigravity, Claude, Codex, Copilot, Cursor, Devin, Factory, Grok, JetBrains
+AI Assistant, Kimi, MiniMax, Ollama, OpenCode Go, Synthetic, Z.ai. The mock plugin also sets
+the field on fixture lines.
+
+### Known limits (deferred, not enabled on the owner's deployment)
+
+- Amp: the refill time is used as the reset.
+- OpenCode Go: the session reset is derived locally.
+- Z.ai: the monthly window is a fixed 30 days.
 
 Out of scope (follow-ups): the macOS menu bar panel (Swift, separate decoder), the CLI status
 view, a deficit figure, and a rate based on recent observations instead of the window
@@ -52,7 +70,8 @@ average (the window average is upstream's method and needs no history).
 ## Implementation
 
 - `apps/web/src/lib/format.ts`: `progressPaceLabel({ used, limit, resetsAt, periodDurationMs,
-  nowMs })` returning `{ text, tone } | null`, built on upstream `calculatePaceStatus`.
+  nowMs, observedAt })` returning `{ text, tone } | null`, built on upstream `calculatePaceStatus`
+  at the observation time.
 - `apps/web/src/components/usage-line.tsx`: render the label in a `usage-progress-pace` element
   with a tone class.
 - `apps/web/src/styles/*.css`: tone colours from existing variables.
