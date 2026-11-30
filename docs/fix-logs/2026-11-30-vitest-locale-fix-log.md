@@ -21,7 +21,7 @@ under `zh-TW`; the tests expected `$4.00`. CI runs under an English locale.
 | --- | --- | --- |
 | `6085c37` | `LC_ALL=en_US.UTF-8` in the three vitest scripts | Replaced after round 1 (V1): a direct Vitest run bypasses the scripts. |
 | `cf63bae` | Revert of `6085c37` | Reproduces the 2 failures under `zh_TW`. |
-| (this branch) | The two tests build expected amounts with `formatApiMoney`, as the file already does with `formatMoney` | See verification. |
+| `f59ba50` | The two tests build expected amounts with `formatApiMoney`, as the file already does with `formatMoney` | See verification. |
 
 Files: `apps/web/src/pages/allowance-page.vitest.tsx` only. Product formatting is unchanged.
 
