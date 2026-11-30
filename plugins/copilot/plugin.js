@@ -2,6 +2,7 @@
   const KEYCHAIN_SERVICE = "OpenUsage-copilot";
   const GH_KEYCHAIN_SERVICE = "gh:github.com";
   const USAGE_URL = "https://api.github.com/copilot_internal/user";
+  const MONTH_FALLBACK_MS = 30 * 24 * 60 * 60 * 1000;
 
   function readJson(ctx, path) {
     try {
@@ -114,6 +115,28 @@
     });
   }
 
+  // Calendar month ending at the reset. Day 31 clamps to the previous month's last UTC day.
+  function periodDurationMsForReset(resetDate) {
+    const resetsAtMs = Date.parse(resetDate);
+    if (!Number.isFinite(resetsAtMs)) return MONTH_FALLBACK_MS;
+    const date = new Date(resetsAtMs);
+    const year = date.getUTCFullYear();
+    const month = date.getUTCMonth();
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const startMs = Date.UTC(
+      year,
+      month - 1,
+      Math.min(date.getUTCDate(), lastDay),
+      date.getUTCHours(),
+      date.getUTCMinutes(),
+      date.getUTCSeconds(),
+      date.getUTCMilliseconds(),
+    );
+    const duration = resetsAtMs - startMs;
+    if (!Number.isFinite(duration) || duration <= 0) return MONTH_FALLBACK_MS;
+    return duration;
+  }
+
   function makeProgressLine(ctx, label, snapshot, resetDate) {
     if (!snapshot || typeof snapshot.percent_remaining !== "number")
       return null;
@@ -124,7 +147,7 @@
       limit: 100,
       format: { kind: "percent" },
       resetsAt: ctx.util.toIso(resetDate),
-      periodDurationMs: 30 * 24 * 60 * 60 * 1000,
+      periodDurationMs: periodDurationMsForReset(resetDate),
     });
   }
 
@@ -139,7 +162,7 @@
       limit: 100,
       format: { kind: "percent" },
       resetsAt: ctx.util.toIso(resetDate),
-      periodDurationMs: 30 * 24 * 60 * 60 * 1000,
+      periodDurationMs: periodDurationMsForReset(resetDate),
     });
   }
 

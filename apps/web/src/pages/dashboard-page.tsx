@@ -46,6 +46,7 @@ type ProviderData = {
   plan?: string;
   lines: DashboardLine[];
   status?: ProviderStatus;
+  observedAt?: string;
 };
 
 function loadCardOrder(): string[] {
@@ -203,6 +204,15 @@ export function lastUpdatedAt(status: ProviderStatus | undefined): string | unde
   return status?.lastSuccessAt ?? (status?.lastError ? undefined : status?.lastRefreshAt);
 }
 
+/** Pace uses the snapshot time. A card without one falls back to the last successful refresh. */
+export function paceObservedAt(
+  startedAt: string | undefined,
+  status: ProviderStatus | undefined,
+): string | undefined {
+  if (typeof startedAt === "string" && startedAt.trim()) return startedAt;
+  return lastUpdatedAt(status);
+}
+
 function latestRefresh(members: ProviderData[]): string | undefined {
   return members
     .map((item) => lastUpdatedAt(item.status))
@@ -227,7 +237,7 @@ function AccountColumn({ member, showPlan }: { member: ProviderData; showPlan: b
       </div>
       <div className="usage-lines">
         {summaryLines.map((line, i) => (
-          <UsageLine key={`${String(line.label)}-${i}`} line={line} />
+          <UsageLine key={`${String(line.label)}-${i}`} line={line} observedAt={member.observedAt} />
         ))}
       </div>
       {detailLines.length > 0 ? (
@@ -247,7 +257,7 @@ function AccountColumn({ member, showPlan }: { member: ProviderData; showPlan: b
           </button>
           <div id={detailId} className="usage-detail-lines" hidden={!expanded}>
             {detailLines.map((line, i) => (
-              <UsageLine key={`${String(line.label)}-${i}`} line={line} />
+              <UsageLine key={`${String(line.label)}-${i}`} line={line} observedAt={member.observedAt} />
             ))}
           </div>
         </>
@@ -281,7 +291,7 @@ function AccountGroupCard({ group }: { group: ProviderCardGroup }) {
   );
 }
 
-function ProviderUsageCard({ providerId, plan, lines, status }: ProviderData) {
+function ProviderUsageCard({ providerId, plan, lines, status, observedAt }: ProviderData) {
   const updatedAt = lastUpdatedAt(status);
   const [expanded, setExpanded] = useState(false);
   const { summaryLines, detailLines } = useMemo(() => splitDashboardLines(lines), [lines]);
@@ -298,7 +308,7 @@ function ProviderUsageCard({ providerId, plan, lines, status }: ProviderData) {
         <div className="usage-summary-column">
           <div className="usage-lines">
             {summaryLines.map((line, i) => (
-              <UsageLine key={`${String(line.label)}-${i}`} line={line} />
+              <UsageLine key={`${String(line.label)}-${i}`} line={line} observedAt={observedAt} />
             ))}
           </div>
           {detailLines.length > 0 ? (
@@ -320,7 +330,7 @@ function ProviderUsageCard({ providerId, plan, lines, status }: ProviderData) {
         {detailLines.length > 0 ? (
           <div id={detailId} className="usage-detail-lines" hidden={!expanded}>
             {detailLines.map((line, i) => (
-              <UsageLine key={`${String(line.label)}-${i}`} line={line} />
+              <UsageLine key={`${String(line.label)}-${i}`} line={line} observedAt={observedAt} />
             ))}
           </div>
         ) : null}
@@ -357,7 +367,13 @@ export function DashboardPage({
       const raw = record.raw as Record<string, unknown>;
       const lines = linesFromRaw(raw);
       const plan = typeof raw.plan === "string" ? raw.plan : typeof raw.planName === "string" ? raw.planName : undefined;
-      map.set(providerId, { providerId, plan, lines, status });
+      map.set(providerId, {
+        providerId,
+        plan,
+        lines,
+        status,
+        observedAt: paceObservedAt(record.startedAt, status),
+      });
     }
     return map;
   }, [latestByProvider, providerMap]);

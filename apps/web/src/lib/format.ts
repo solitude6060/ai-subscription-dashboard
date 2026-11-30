@@ -118,17 +118,27 @@ function formatPaceDuration(deltaMs: number): string | null {
   return "<1m";
 }
 
+// The pace is fixed at the reading. A missing, invalid, or future stamp uses the live clock.
+function observationTimeMs(observedAt: string | null | undefined, nowMs: number): number {
+  if (typeof observedAt !== "string" || observedAt.trim() === "") return nowMs;
+  const parsed = new Date(observedAt).getTime();
+  if (!Number.isFinite(parsed) || parsed > nowMs) return nowMs;
+  return parsed;
+}
+
 export function progressPaceLabel(input: {
   used?: number | null;
   limit?: number | null;
   resetsAt?: string | null;
   periodDurationMs?: number | null;
   nowMs?: number;
+  observedAt?: string | null;
 }): { text: string; tone: "warning" | "caution" | "muted" } | null {
   const nowMs = input.nowMs ?? Date.now();
   if (typeof input.resetsAt !== "string" || input.resetsAt.trim() === "") return null;
   const resetsAtMs = new Date(input.resetsAt).getTime();
   if (!Number.isFinite(resetsAtMs)) return null;
+  if (nowMs >= resetsAtMs) return null;
 
   const periodDurationMs = input.periodDurationMs;
   if (typeof periodDurationMs !== "number" || !Number.isFinite(periodDurationMs) || periodDurationMs <= 0) {
@@ -140,22 +150,30 @@ export function progressPaceLabel(input: {
   if (typeof used !== "number" || !Number.isFinite(used) || used <= 0) return null;
   if (typeof limit !== "number" || !Number.isFinite(limit) || used >= limit) return null;
 
-  const pace = calculatePaceStatus(used, limit, resetsAtMs, periodDurationMs, nowMs);
+  const observedAtMs = observationTimeMs(input.observedAt, nowMs);
+  const pace = calculatePaceStatus(used, limit, resetsAtMs, periodDurationMs, observedAtMs);
   if (!pace || pace.projectedUsage === 0) return null;
 
   const percent = Math.min(100, Math.round((pace.projectedUsage / limit) * 100));
   const percentText = `At This Pace: ${percent}% Used At Reset`;
 
   if (pace.status === "behind") {
-    // Port of getRunsOutDurationText in src/lib/pace-tooltip.ts.
+    // Port of getRunsOutDurationText in src/lib/pace-tooltip.ts, anchored at the reading.
     const rate = pace.projectedUsage / periodDurationMs;
-    let duration: string | null = null;
     if (rate > 0) {
-      const etaMs = (limit - used) / rate;
-      const remainingMs = resetsAtMs - nowMs;
-      if (etaMs > 0 && etaMs < remainingMs) duration = formatPaceDuration(etaMs);
+      const etaFromReading = (limit - used) / rate;
+      const runOutAtMs = observedAtMs + etaFromReading;
+      if (Number.isFinite(runOutAtMs) && runOutAtMs < resetsAtMs) {
+        if (runOutAtMs > nowMs) {
+          const duration = formatPaceDuration(runOutAtMs - nowMs);
+          if (duration) return { text: `Runs Out In ${duration} · Before Reset`, tone: "warning" };
+        } else {
+          return { text: "At This Pace: Limit Reached By Now · Refresh For New Value", tone: "warning" };
+        }
+      }
     }
-    if (duration) return { text: `Runs Out In ${duration} · Before Reset`, tone: "warning" };
+    // Defensive fallback. Exact arithmetic already puts a behind pace's run-out
+    // time before the reset, so this row is only reached by float rounding.
     return { text: percentText, tone: "warning" };
   }
 
