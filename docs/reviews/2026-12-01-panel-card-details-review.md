@@ -1,0 +1,36 @@
+# Triple review: macOS panel card details
+
+Branch `feat/panel-card-details`. Plan: `docs/plans/2026-12-01-panel-card-details.md`. Fix log:
+`docs/fix-logs/2026-12-01-panel-card-details-fix-log.md`.
+
+Lanes (orchestrator: Claude Code `claude-opus-5-5`): 1 Grok Build `grok-4.7` xhigh; 2 AGY
+`gemini-4-neon-high` high; 3 Codex `gpt-6.2-sol` high, read-only sandbox.
+
+Lane 2 substitute: the AGY individual quota was exhausted on 2026-11-30 (`RESOURCE_EXHAUSTED (429)`,
+reset in 67 h 34 min, recorded in `openusage_webui-artifacts/reviews/vitest-locale-triple-r1/`), so
+the registry's unused-family substitute ran: Claude Code `claude-opus-5-5` high with `--advisor
+claude-opus-5-5`, tools Read, Grep and Glob, the diff included in the prompt. The orchestrator is
+the same model in a separate context.
+
+## Round 1 — `main..f954933`
+
+| Lane | Verdict |
+| --- | --- |
+| 1 Grok | REQUEST_CHANGES: 1 HIGH, 1 MEDIUM, 1 LOW |
+| 2 Opus (substitute for Neon) | REQUEST_CHANGES: 2 MEDIUM, 3 LOW |
+| 3 Sol | REQUEST_CHANGES: 4 MEDIUM, 4 LOW |
+
+| ID | Lanes | Severity | Finding | Verified | Decision |
+| --- | --- | --- | --- | --- | --- |
+| P1 | Grok | HIGH | The Details disclosure is a `DisclosureGroup` in the `.window` menu bar panel. | Confirmed: `docs/fix-logs/2026-11-22-macos-menu-bar-fix-log.md` records that `DisclosureGroup` does not expand in this panel style on the owner's Mac and that a `Button` toggling `@State` does; `docs/plans/2026-11-22-macos-menu-bar-uiux.md` says not to reintroduce it. | Repair: a chevron `Button` toggles `@State`; the rows render when it is set. Owner check on the built app. |
+| P2 | Grok, Opus, Sol | MEDIUM | A MiniMax snapshot (`raw.quota`, no `raw.lines`) shows `Plan` and `Region` on the web card and nothing on the panel. | Confirmed: `linesFromRaw` (`apps/web/src/lib/format.ts`) adds both text lines; the saved snapshot of 2026-12-01 has `region: "GLOBAL"`. | Repair: the decoder adds `Plan` and `Region` details for a `raw.quota` snapshot. |
+| P3 | Opus | MEDIUM | Placeholder badges (`Status: No usage data` from the Claude, Codex, Factory and Kimi plugins; `Session: No usage data` from Z.ai) now make an idle account visible by default. | Confirmed: `hasReading` counts badge details; on `main` such an account was hidden. | Repair: badges do not count toward `hasReading` or the settings value count; the card still shows them. |
+| P4 | Sol, Opus | MEDIUM / LOW | For a provider with several accounts the web removes `Account` badges before the split (`AccountColumn`); the panel counts them. | Confirmed in `dashboard-page.tsx`. No current snapshot is affected. | Repair: for a provider with two or more enabled accounts that have a snapshot with lines or a quota, the decoder drops `Account` badges before the split, as the web groups them. |
+| P5 | Sol | MEDIUM | The decoder matches trimmed labels against the summary sets, and drops numeric text values the web renders. | Labels: confirmed. Numeric values: every text line in `plugins/*/plugin.js` (31 calls) and the native providers pass strings. | Repair the label match (exact label, as on the web). Numeric values: no change. |
+| P6 | Sol | MEDIUM | The `week` expiry tone renders like `normal`; the web uses `--ink-secondary` for `week` and `--muted` for `normal`. | Confirmed in `panels.css`; the Codex plugin emits `week`. | Repair: `week` uses the primary color. |
+| P7 | Sol | LOW | A date-only `expiresAt` is valid on the web and ignored on the panel. | The only badge expiry producer, the Codex plugin, emits `ctx.util.toIso`. | No change. |
+| P8 | Sol | LOW | Whole-hour countdowns read `in 1h` on the panel and `in 1h 0m` on the web. | Confirmed. | No change: the panel uses one duration format for reset and expiry countdowns. |
+| P9 | Grok, Sol, Opus | LOW | The tests do not pin the raw line count, `Included Spend`, `Account`, or repeated labels. | Confirmed. | Repair: fixtures for each. |
+| P10 | Sol, Opus | LOW | The guide says a quota-free account shows every value directly; "Choose Which Providers Appear" and the plan are not updated. | Confirmed. | Repair. |
+
+Transcripts: `openusage_webui-artifacts/reviews/panel-card-details-triple-r1/`.
