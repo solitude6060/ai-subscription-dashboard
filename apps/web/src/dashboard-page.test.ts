@@ -3,6 +3,7 @@ import type { ProviderStatus, UsageRecord } from "../../../packages/core/src/typ
 import {
   accountHeading,
   lastUpdatedAt,
+  paceObservedAt,
   dashboardRecordsForProviders,
   groupProviderCards,
   orderCardGroups,
@@ -336,5 +337,29 @@ describe("lastUpdatedAt", () => {
   test("is absent when the only refresh failed", () => {
     expect(lastUpdatedAt({ ...base, lastRefreshAt: "2026-11-25T03:00:00.000Z", lastError: "failed" })).toBeUndefined();
     expect(lastUpdatedAt(undefined)).toBeUndefined();
+  });
+});
+
+describe("paceObservedAt", () => {
+  const status = {
+    providerId: "claude-code",
+    name: "Claude",
+    enabled: true,
+    detected: true,
+    lastSuccessAt: "2026-06-01T01:00:00.000Z",
+  } as ProviderStatus;
+
+  test("uses the last successful refresh, not the record start, which can be a quota window start", () => {
+    // MiniMax stores the quota window start in startedAt; the reading is the refresh.
+    expect(paceObservedAt(status)).toBe("2026-06-01T01:00:00.000Z");
+  });
+
+  test("uses the last refresh when it did not fail and no success time is stored", () => {
+    const legacy = { ...status, lastSuccessAt: undefined, lastRefreshAt: "2026-06-01T02:00:00.000Z" } as ProviderStatus;
+    expect(paceObservedAt(legacy)).toBe("2026-06-01T02:00:00.000Z");
+  });
+
+  test("has no reading time without a provider status", () => {
+    expect(paceObservedAt(undefined)).toBeUndefined();
   });
 });

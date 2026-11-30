@@ -104,7 +104,7 @@ X-Github-Api-Version: 2025-04-01
 
 All progress lines include:
 - `resetsAt` — ISO timestamp of next quota reset
-- `periodDurationMs` — 30-day period (2592000000ms)
+- `periodDurationMs` — the calendar month ending at `resetsAt` (the same UTC time one month earlier, with the day clamped to that month's length). An invalid reset date keeps 30 days (2592000000ms).
 
 ## Errors
 

@@ -353,8 +353,8 @@ describe("copilot plugin", () => {
     const result = plugin.probe(ctx);
     const premium = result.lines.find((l) => l.label === "Premium");
     const chat = result.lines.find((l) => l.label === "Chat");
-    expect(premium.periodDurationMs).toBe(30 * 24 * 60 * 60 * 1000);
-    expect(chat.periodDurationMs).toBe(30 * 24 * 60 * 60 * 1000);
+    expect(premium.periodDurationMs).toBe(31 * 24 * 60 * 60 * 1000);
+    expect(chat.periodDurationMs).toBe(31 * 24 * 60 * 60 * 1000);
   });
 
   it("renders Chat and Completions for free tier (limited_user_quotas)", async () => {
@@ -396,8 +396,50 @@ describe("copilot plugin", () => {
     const result = plugin.probe(ctx);
     const chat = result.lines.find((l) => l.label === "Chat");
     const completions = result.lines.find((l) => l.label === "Completions");
-    expect(chat.periodDurationMs).toBe(30 * 24 * 60 * 60 * 1000);
-    expect(completions.periodDurationMs).toBe(30 * 24 * 60 * 60 * 1000);
+    expect(chat.periodDurationMs).toBe(31 * 24 * 60 * 60 * 1000);
+    expect(completions.periodDurationMs).toBe(31 * 24 * 60 * 60 * 1000);
+  });
+
+  async function premiumPeriod(resetDate) {
+    const ctx = makePluginTestContext();
+    setKeychainToken(ctx, "tok");
+    mockUsageOk(ctx, makeUsageResponse({ quota_reset_date: resetDate }));
+    const plugin = await loadPlugin();
+    const result = plugin.probe(ctx);
+    return result.lines.find((line) => line.label === "Premium");
+  }
+
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  it("uses 31 days when the reset is January 1", async () => {
+    const premium = await premiumPeriod("2026-01-01T00:00:00.000Z");
+    expect(premium.periodDurationMs).toBe(31 * DAY_MS);
+  });
+
+  it("uses 28 days when a non-leap March 1 reset follows February", async () => {
+    const premium = await premiumPeriod("2026-03-01T00:00:00.000Z");
+    expect(premium.periodDurationMs).toBe(28 * DAY_MS);
+  });
+
+  it("uses 29 days when a leap-year March 1 reset follows February", async () => {
+    const premium = await premiumPeriod("2024-03-01T00:00:00.000Z");
+    expect(premium.periodDurationMs).toBe(29 * DAY_MS);
+  });
+
+  it("clamps a March 31 reset to the last UTC day of February", async () => {
+    const premium = await premiumPeriod("2026-03-31T00:00:00.000Z");
+    expect(premium.periodDurationMs).toBe(
+      Date.parse("2026-03-31T00:00:00.000Z") - Date.parse("2026-02-28T00:00:00.000Z"),
+    );
+    const leap = await premiumPeriod("2024-03-31T12:30:45.000Z");
+    expect(leap.periodDurationMs).toBe(
+      Date.parse("2024-03-31T12:30:45.000Z") - Date.parse("2024-02-29T12:30:45.000Z"),
+    );
+  });
+
+  it("keeps a 30 day window when the reset date is invalid", async () => {
+    const premium = await premiumPeriod("not-a-date");
+    expect(premium.periodDurationMs).toBe(30 * DAY_MS);
   });
 
   it("propagates resetsAt from limited_user_reset_date for free tier", async () => {
