@@ -46,3 +46,23 @@ Target: remediation diff `49f5a928..09363187` (`88dde7ce` is a merge of main, no
 | R2-3 | No render test that the dashboard (account columns) passes the reading time to `UsageLine`. | 2 | LOW | Deferred: wiring verified by reading; `paceObservedAt` is unit-tested. |
 
 Verified in round 2: R1-1 pace at the reading at all four `UsageLine` call sites; a failed refresh keeps the previous reading; R1-2 Copilot window equals the previous month's length for 48 first-of-month resets (lane 1) and leap/non-leap Februaries; R1-6 and R1-7 tests and docs.
+
+## Round 3
+
+Target: round-2 repair diff `09363187..ddef74f0`. Same lanes as round 2.
+
+| Lane | Verdict |
+| --- | --- |
+| 1 Grok | APPROVE (recomputed the live MiniMax reading: `Runs Out In 2h 27m · Before Reset`; with the window start as reading time the line stays hidden, so both changes are needed) |
+| 2 Opus | APPROVE (three LOW) |
+| 3 Codex | REQUEST_CHANGES (one MEDIUM) |
+
+| ID | Finding | Lanes | Severity after triage | Disposition |
+| --- | --- | --- | --- | --- |
+| R3-1 | Statuses and snapshots are loaded in two requests; another client's refresh completing between them (or a refresh that stores records and then fails) pairs a new reading with the previous success time, hiding or overstating the pace until the next load. | 3 (MEDIUM), 2 (L2, LOW) | LOW: needs two clients refreshing within the gap between two local GET requests; transient and corrected by the next load (at most 20 minutes) | Deferred; recorded in the plan's known limits with the follow-up (plugin snapshots use their own `startedAt`; MiniMax stores a reading time). |
+| R3-2 | A status with `lastError` and no `lastSuccessAt` paces a stale plugin snapshot on the live clock. | 2 (L1) | LOW: the migration back-fills error-free rows; needs a provider that has never succeeded since the migration while an older snapshot is still inside its window | Deferred; same follow-up as R3-1. |
+| R3-3 | The `paceObservedAt` test title claims a `startedAt` behaviour it cannot exercise; no MiniMax end-to-end test. | 2 (L3) | LOW | Fix-log wording corrected; test addition deferred. |
+
+The live MiniMax record (2026-11-30 16:47Z) carries `raw.quota.periodDurationMs` 18,000,000, so R2-1 is effective on this deployment (lane 2 asked for this check).
+
+Under the owner's triage rule no blocking finding remains after round 3.

@@ -32,8 +32,8 @@ For a `progress` line that has `resetsAt` and `periodDurationMs`, and when the o
 below are met, the card shows one pace line under the reset label.
 
 The pace is computed at the reading. The dashboard passes `lastUpdatedAt(status)`, the last
-successful refresh, which is when the reading on screen was taken (a failed refresh writes no new
-record). A record's `startedAt` is not used: for plugin snapshots it is the same refresh, but the
+successful refresh, which is when the reading on screen was taken (a refresh that fails before
+storing writes no new record). A record's `startedAt` is not used: for plugin snapshots it is the same refresh, but the
 native MiniMax provider stores the quota window start there. `calculatePaceStatus` receives that observation time. A missing,
 invalid, or future `observedAt` falls back to `nowMs`. The reset label stays on the live clock.
 The run-out moment is fixed at the reading: `etaFromReading = (limit - used) / (projectedUsage /
@@ -59,6 +59,10 @@ AI Assistant, Kimi, MiniMax, Ollama, OpenCode Go, Synthetic, Z.ai. The mock plug
 the field on fixture lines. The native MiniMax provider (the one the WebUI registers) stores a
 `raw.quota` record with `resetsAt` and `periodDurationMs`; `linesFromRaw` keeps both on the progress
 line, so the MiniMax card gets a pace line too.
+
+### Known limits (deferred)
+
+- Reading time pairing (LOW, review round 3): the dashboard loads provider statuses and snapshots in two requests. If another client's refresh completes between them, or a refresh stores its records and then fails before its status write, a card can pair a new reading with the previous success time until the next load. Follow-up: use a plugin snapshot's own `startedAt` and store a reading time with MiniMax quota records.
 
 ### Known limits (deferred, not enabled on the owner's deployment)
 
