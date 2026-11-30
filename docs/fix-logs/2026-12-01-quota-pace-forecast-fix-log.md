@@ -20,3 +20,11 @@ Request and response handling did not change, so the `host_api.rs` redaction lis
 - Red: with the pre-repair production files from `49f5a928` and the new tests (`d4bad066`), Bun reported 4 failures plus the missing `paceObservedAt` export, Vitest 7 failures of 41.
 - Green at `e4686f25`: Vitest 1411 passed; `bun run test:webui` 742 passed, 0 failed; `bun run build:webui` ok; `git diff --check` clean.
 - Logs: `../openusage_webui-artifacts/2026-12-01-quota-pace/r1-verify/`, worker logs in the worktree's `ext-worker.local/r1/`.
+
+## Round 2 repair
+
+| ID | Repro | Fix | Tests added | Files |
+| --- | --- | --- | --- | --- |
+| R2-1 | Live MiniMax reading (42% of a 5-hour window, 1 h 47 m in) showed no pace line; with only the window length forwarded, `startedAt` (window start) as the reading time would give zero elapsed time and still hide it. | `linesFromRaw` keeps `periodDurationMs` from `raw.quota`; `paceObservedAt(status)` returns the last successful refresh for every card. | `dashboard-page.test.ts` (reading time ignores a window-start `startedAt`; legacy status without a success time; no status), `format.test.ts` (`linesFromRaw` keeps the window) | `apps/web/src/lib/format.ts`, `apps/web/src/pages/dashboard-page.tsx`, plan |
+
+Red: 3 failures before the fix (`../openusage_webui-artifacts/2026-12-01-quota-pace/r2-fix/red.log`); green 56 of 56 in the two files.

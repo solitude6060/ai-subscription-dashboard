@@ -28,3 +28,21 @@ Triage rule (owner, 2026-11-26): a finding blocks only with a trigger reachable 
 | R1-7 | Plan provider list incomplete; README wording implies the line always shows; zh-TW "顯示剩餘時間" ambiguous. | 2 (F5, F6), 3 (#6) | LOW | Fix in the same repair. |
 
 Checked and passing in all lanes: upstream fidelity of thresholds, the 5% rule, clamping and the run-out formula; the cross-tree import under `tsc`, Vite, Bun and Vitest; no other card change; tests pin the clock.
+
+## Round 2
+
+Target: remediation diff `49f5a928..09363187` (`88dde7ce` is a merge of main, not part of the change). Same lanes: Grok Build xhigh; Claude Code Opus 5.5 high as the AGY substitute (quota until about 2026-12-03 17:50); Codex Sol high on `~/.codex-family` (`~/.codex` at its usage limit until 03:18).
+
+| Lane | Verdict |
+| --- | --- |
+| 1 Grok | APPROVE (one LOW) |
+| 2 Opus | APPROVE (three LOW) |
+| 3 Codex | REQUEST_CHANGES (one MEDIUM) |
+
+| ID | Finding | Lanes | Severity after triage | Disposition |
+| --- | --- | --- | --- | --- |
+| R2-1 | MiniMax (enabled here) gets no pace line: `linesFromRaw` drops `periodDurationMs` from `raw.quota`, and the reading time took `startedAt`, which for the native MiniMax provider is the quota window start. Live reading 2026-11-30 16:47Z, 42% of a 15:00–20:00Z window, would run out about 19:16Z with no warning. | 3 (MEDIUM), 1 and 2 (LOW, latent) | MEDIUM | Fixed in `cde1e9ba` (tests) and `12ea9a01`: the reading time is the last successful refresh for every card; quota lines keep the window length. |
+| R2-2 | Some tests sit exactly on a boundary (run-out equal to now, minute boundaries, exact 100%). | 2 | LOW | Deferred: deterministic, no real trigger. |
+| R2-3 | No render test that the dashboard (account columns) passes the reading time to `UsageLine`. | 2 | LOW | Deferred: wiring verified by reading; `paceObservedAt` is unit-tested. |
+
+Verified in round 2: R1-1 pace at the reading at all four `UsageLine` call sites; a failed refresh keeps the previous reading; R1-2 Copilot window equals the previous month's length for 48 first-of-month resets (lane 1) and leap/non-leap Februaries; R1-6 and R1-7 tests and docs.
