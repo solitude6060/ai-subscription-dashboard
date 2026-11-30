@@ -28,3 +28,12 @@ Real-data check: the saved snapshots of 2026-12-01
 (`openusage_webui-artifacts/2026-12-01-panel-details/`) decoded with a temporary test after the
 repair: MiniMax shows `Region GLOBAL` directly; Claude Code, Codex, Colab, Cursor, Grok and
 Antigravity split as before the repair (`decoded-split.txt`, `decoded-split-r2.txt`).
+
+## Round 2 repairs
+
+| ID | Reproduction | Repair | Tests | Files |
+| --- | --- | --- | --- | --- |
+| P11 | Two accounts of one provider with `[Account badge, progress, progress, text]`: after P4 the panel removed the badge; the web shows its text as the column heading. | The badge is left out of the line count only; as a summary line it stays in `details`. | `testGroupedAccountsLeaveAccountBadgesOutOfTheLineCountOnly` | `UsageModels.swift` |
+| P12 | The grouping test passed with the enabled or has-lines condition removed; exact matching was tested for a text label only. | A disabled sibling with lines, a sibling with an empty snapshot, and a badge label `"Status "`. These assertions passed before the repair and guard the existing behavior. | `testGroupedAccountsLeaveAccountBadgesOutOfTheLineCountOnly`, `testSplitCountsRawLinesMatchesExactLabelsAndKeepsRepeatedLabelsApart` | `UsageContractTests.swift` |
+
+Red commit (69 tests, 4 assertion failures in 1 test), then the repair (69 tests pass).

@@ -53,8 +53,9 @@ and badge lines only, and the progress fallback has no effect on the panel.
   timestamp; `tone`). Snapshot order is kept. A snapshot whose `lines` array has at most three
   entries puts every detail in `UsageAccount.details`; otherwise the labels listed above go to
   `details` and the rest to the new `UsageAccount.moreDetails`. The quota-less and first-three
-  restrictions are removed. A `raw.quota` snapshot gets `Plan` and `Region` details; an account of
-  a provider with two or more card accounts drops `Account` badges before the split.
+  restrictions are removed. A `raw.quota` snapshot gets `Plan` and `Region` details; for an account
+  of a provider with two or more card accounts, `Account` badges are left out of the line count and
+  stay in `details` (the web shows them as the column heading).
 - `UsageAccount.valueCount` counts details that are not badges, and `hasReading` is true when the
   account has a quota or such a value. Plugins add a badge such as `Status: No usage data` when they
   have nothing to report, so a badge alone keeps the account hidden by default, as on `main`. Used

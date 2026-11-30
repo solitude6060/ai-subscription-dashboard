@@ -176,8 +176,9 @@ enum UsageContractDecoder {
             snapshotsByProviderId[providerId] = obj
         }
 
-        // The web gives the enabled accounts of one provider that have card lines a shared card,
-        // which drops Account badges before the split (AccountColumn in dashboard-page.tsx).
+        // The web gives the enabled accounts of one provider that have card lines a shared card. Each
+        // column leaves its Account badge out of the split and shows it as the heading
+        // (AccountColumn in dashboard-page.tsx).
         var cardAccountsPerProvider: [String: Int] = [:]
         for item in providerItems {
             guard case .object(let obj) = item,
@@ -213,7 +214,7 @@ enum UsageContractDecoder {
             let quotas = snapshot.map { decodeQuotas(from: $0, providerId: providerId) } ?? []
             let sharesCard = cardAccountsPerProvider[baseProviderID(providerId), default: 0] > 1
             let (details, moreDetails) = snapshot.map {
-                decodeDetails(from: $0, dropsAccountBadges: sharesCard)
+                decodeDetails(from: $0, countsAccountBadges: !sharesCard)
             } ?? ([], [])
 
             accounts.append(
@@ -314,10 +315,10 @@ enum UsageContractDecoder {
 
     private static func decodeDetails(
         from snapshot: [String: JSONValue],
-        dropsAccountBadges: Bool
+        countsAccountBadges: Bool
     ) -> (details: [UsageDetail], moreDetails: [UsageDetail]) {
         guard case .object(let raw) = snapshot["raw"] else { return ([], []) }
-        guard case .array(let allLines) = raw["lines"] else {
+        guard case .array(let lines) = raw["lines"] else {
             // A quota snapshot (MiniMax): the web card adds these lines (linesFromRaw in format.ts).
             guard case .object = raw["quota"] else { return ([], []) }
             let details = [("Plan", raw["planName"]), ("Region", raw["region"])].compactMap { label, value in
@@ -325,7 +326,8 @@ enum UsageContractDecoder {
             }
             return (details, [])
         }
-        let lines = dropsAccountBadges ? allLines.filter { !isAccountBadge($0) } : allLines
+        // An Account badge is a summary line, so leaving it out of the count keeps it in details.
+        let lineCount = countsAccountBadges ? lines.count : lines.filter { !isAccountBadge($0) }.count
         var details: [UsageDetail] = []
         var moreDetails: [UsageDetail] = []
         for (index, line) in lines.enumerated() {
@@ -357,7 +359,7 @@ enum UsageContractDecoder {
             default:
                 continue
             }
-            if lines.count <= 3 || isSummary {
+            if lineCount <= 3 || isSummary {
                 details.append(detail)
             } else {
                 moreDetails.append(detail)
