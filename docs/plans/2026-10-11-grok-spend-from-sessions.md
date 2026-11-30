@@ -48,7 +48,7 @@ contributing factor: `turn_completed` usage sums several model calls per turn, s
 long-context threshold (`plugin.js:365`) applies to the turn total instead of each call. There is
 no rate for `grok-4.7-build` (300 costed entries, $271.83 recorded).
 
-Upstream OpenUsage (Swift `main`, copied in `.sisyphus/upstream-grok/`) computes these tiles from
+Upstream OpenUsage (Swift `main`, copied in `.sisyphus/upstream-grok/`, archived on 2026-11-30 to `../openusage_webui-artifacts/2026-11-30-consolidation/archive/sisyphus/upstream-grok/`) computes these tiles from
 session transcripts. `GrokLogUsageScanner.swift:3-5` says `unified.jsonl` is a capped debug log and
 cannot back historical spend. `grok.md` "The spend tiles" says it uses the recorded cost and
 buckets days by local time. The 2026-09-20 plan deferred this item only to keep that change
