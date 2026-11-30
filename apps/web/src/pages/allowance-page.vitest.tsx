@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { getAllowance, updateProviderSettings, type AllowanceEstimate } from "../lib/api";
-import { formatDate, formatMoney } from "../lib/format";
+import { formatApiMoney, formatDate, formatMoney } from "../lib/format";
 import { AllowancePage } from "./allowance-page";
 import { formatCompactTokenCount } from "./tokens-page";
 
@@ -282,13 +282,17 @@ describe("Subscription period", () => {
     expect(screen.getByRole("heading", { name: "Current Cycle" }).closest("section")).toHaveTextContent("The meter dropped during this cycle");
     expect(screen.getAllByText("The meter climbed less than 10 points, too little to measure, so this span is not used for estimates.")).toHaveLength(2);
     expect(screen.getAllByText("Part of this span climbed 5 points or more with no tokens recorded, so it is not used for estimates.")).toHaveLength(2);
-    expect(screen.getAllByText("$4.00–Unknown")).toHaveLength(2);
-    expect(screen.getAllByText("$11.00")).toHaveLength(2);
+    expect(screen.getAllByText(`${formatApiMoney(4)}–Unknown`)).toHaveLength(2);
+    expect(screen.getAllByText(formatApiMoney(11))).toHaveLength(2);
     expect(screen.getByText("Unreliable")).toBeInTheDocument();
     expect(screen.getAllByText("96% + 94% · Meter Reset Mid-Week")).toHaveLength(2);
     expect(screen.getAllByText("Consumed").length).toBeGreaterThan(0);
     expect(screen.queryByText("End Percent")).not.toBeInTheDocument();
-    expect(screen.getByText("API Dollars Per Percent $4.11 median · $2.76–$4.63 · n 3")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `API Dollars Per Percent ${formatApiMoney(4.11)} median · ${formatApiMoney(2.76)}–${formatApiMoney(4.63)} · n 3`,
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText("Rate Changed At A Mid-Period Reset · Baseline Uses Only The Newer Side")).toBeInTheDocument();
     const details = screen.getByText("How This Is Calculated").closest("details");
     expect(details).toHaveTextContent("last four included periods");
@@ -376,8 +380,8 @@ describe("Billing months", () => {
     expect(within(block).getAllByRole("columnheader").map((cell) => cell.textContent))
       .toEqual(["Month", "API Dollars", "Tokens"]);
     expect(within(block).getByText(`${formatDate(OCTOBER)} – ${formatDate(NOVEMBER)}`)).toBeInTheDocument();
-    expect(within(block).getByText("$250.00")).toBeInTheDocument();
-    expect(within(block).getByText("Projected $310.00 · Unreliable")).toBeInTheDocument();
+    expect(within(block).getByText(formatApiMoney(250))).toBeInTheDocument();
+    expect(within(block).getByText(`Projected ${formatApiMoney(310)} · Unreliable`)).toBeInTheDocument();
     expect(within(block).getByText(formatCompactTokenCount(5_000_000))).toBeInTheDocument();
     expect(within(block).getByText(`Token Data From ${formatDate("2026-10-05T03:00:00.000Z")}`)).toBeInTheDocument();
     expect(within(block).getByText("Calendar months; set your billing date")).toBeInTheDocument();
