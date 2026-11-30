@@ -1,0 +1,30 @@
+# Fix log: macOS panel card details
+
+Review: `docs/reviews/2026-12-01-panel-card-details-review.md`. Plan:
+`docs/plans/2026-12-01-panel-card-details.md`. Branch `feat/panel-card-details`.
+
+## Round 1 repairs
+
+Red commit `2743b71` (69 tests, 15 assertion failures in 4 tests); repair commit `437c6e3`
+(69 tests pass). App build for the owner check: `~/Applications/aisubdash-carddetails-r2`.
+
+| ID | Reproduction | Repair | Tests | Files |
+| --- | --- | --- | --- | --- |
+| P1 | `DisclosureGroup(isExpanded:)` in the `.window` panel; on the owner's Mac this control does not expand (`docs/fix-logs/2026-11-22-macos-menu-bar-fix-log.md`). | A `Button` with a chevron toggles `@State showsMoreDetails`; the rows render when it is set. Accessibility value "Expanded" or "Collapsed". | None: XCTest has no menu bar panel. Owner check on the r2 build. | `AccountCardView.swift` |
+| P2 | Snapshot `{ raw: { region: "GLOBAL", quota: {...} } }`: the web card shows `Region GLOBAL`, the panel showed nothing. | For a snapshot without `raw.lines` and with `raw.quota`, the decoder adds `Plan` (`planName`) and `Region` (`region`) details. | `testDecodesPlanAndRegionOfAQuotaSnapshotAndFlagsBadges` | `UsageModels.swift` |
+| P3 | An account whose only line is `Status: No usage data` became visible by default. | `UsageDetail.isBadge`; `UsageAccount.valueCount` counts non-badge details and `hasReading` uses it. Visibility default, settings order and settings subtitle follow `hasReading` and `valueCount`; "No quota reported" shows only when the card has no row. | `testDecodesPlanAndRegionOfAQuotaSnapshotAndFlagsBadges`, `testFurtherDetailsMakeAnAccountVisibleAndBadgesAloneDoNot` | `UsageModels.swift`, `ProviderVisibilitySettings.swift`, `AccountCardView.swift` |
+| P4 | Two accounts of one provider with `[Account badge, progress, progress, text]`: the web column shows the text directly, the panel put it behind Details. | Before the split, the decoder drops `Account` badges for a provider with two or more enabled accounts whose snapshot has lines or a quota (the web's card grouping). | `testGroupedAccountsDropAccountBadgesBeforeTheSplit` | `UsageModels.swift` |
+| P5 | Label `"Today "`: the panel matched the trimmed label and showed it directly; the web hides it. | Summary membership uses the label as sent; the displayed label stays trimmed. | `testSplitCountsRawLinesMatchesExactLabelsAndKeepsRepeatedLabelsApart` | `UsageModels.swift` |
+| P6 | A credit expiring in four to seven days (tone `week`) rendered like `normal`. | `week` uses the primary color. | None: view color. | `AccountCardView.swift` |
+| P9 | The tests passed when counting decoded details instead of raw lines, without `Included Spend` or `Account`, or with label-only ids. | Fixtures for each. The raw-count assertions passed before the repair and guard the existing behavior. | `testSplitCountsRawLinesMatchesExactLabelsAndKeepsRepeatedLabelsApart`, `testGroupedAccountsDropAccountBadgesBeforeTheSplit` | `UsageContractTests.swift`, `DashboardVisibilityTests.swift` |
+| P10 | The guide said a quota-free account shows every value directly. | "Read The Menu" and "Choose Which Providers Appear" rewritten; plan updated. | None: documents. | `docs/macos-menu-bar.md`, plan |
+
+No change: P5 numeric text values (all 31 `ctx.line.text` calls in `plugins/*/plugin.js` and the
+native providers pass strings), P7 date-only expiry (the Codex plugin, the only producer of badge
+`expiresAt`, emits `ctx.util.toIso`), P8 countdown text (the panel uses one duration format for
+reset and expiry countdowns).
+
+Real-data check: the saved snapshots of 2026-12-01
+(`openusage_webui-artifacts/2026-12-01-panel-details/`) decoded with a temporary test after the
+repair: MiniMax shows `Region GLOBAL` directly; Claude Code, Codex, Colab, Cursor, Grok and
+Antigravity split as before the repair (`decoded-split.txt`, `decoded-split-r2.txt`).
