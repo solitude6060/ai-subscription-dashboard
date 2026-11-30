@@ -220,6 +220,7 @@ export function linesFromRaw(raw: Record<string, unknown>): Array<Record<string,
       limit: Number(q.limit) || 100,
       format,
       resetsAt: typeof q.resetsAt === "string" ? q.resetsAt : undefined,
+      periodDurationMs: typeof q.periodDurationMs === "number" ? q.periodDurationMs : undefined,
     });
     if (typeof raw.planName === "string") {
       lines.push({ type: "text", label: "Plan", value: raw.planName });

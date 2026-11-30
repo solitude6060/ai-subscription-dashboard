@@ -204,12 +204,8 @@ export function lastUpdatedAt(status: ProviderStatus | undefined): string | unde
   return status?.lastSuccessAt ?? (status?.lastError ? undefined : status?.lastRefreshAt);
 }
 
-/** Pace uses the snapshot time. A card without one falls back to the last successful refresh. */
-export function paceObservedAt(
-  startedAt: string | undefined,
-  status: ProviderStatus | undefined,
-): string | undefined {
-  if (typeof startedAt === "string" && startedAt.trim()) return startedAt;
+/** Pace uses the time of the reading on screen. A record's startedAt can be a quota window start (MiniMax). */
+export function paceObservedAt(status: ProviderStatus | undefined): string | undefined {
   return lastUpdatedAt(status);
 }
 
@@ -372,7 +368,7 @@ export function DashboardPage({
         plan,
         lines,
         status,
-        observedAt: paceObservedAt(record.startedAt, status),
+        observedAt: paceObservedAt(status),
       });
     }
     return map;
