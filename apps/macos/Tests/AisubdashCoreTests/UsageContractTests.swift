@@ -474,7 +474,9 @@ final class UsageContractTests: XCTestCase {
           { "providerId": "zai:empty", "name": "Z.ai · empty", "enabled": true },
           { "providerId": "zai:off", "name": "Z.ai · off", "enabled": false },
           { "providerId": "kimi", "name": "Kimi", "enabled": true },
-          { "providerId": "kimi:quota", "name": "Kimi · quota", "enabled": true }
+          { "providerId": "kimi:quota", "name": "Kimi · quota", "enabled": true },
+          { "providerId": "copilot", "name": "Copilot", "enabled": true },
+          { "providerId": "copilot:none", "name": "Copilot · none", "enabled": true }
         ]
         """.utf8)
         let lines = """
@@ -493,7 +495,9 @@ final class UsageContractTests: XCTestCase {
           { "providerId": "zai:empty", "raw": {} },
           { "providerId": "zai:off", "raw": { "lines": \(lines) } },
           { "providerId": "kimi", "raw": { "lines": \(lines) } },
-          { "providerId": "kimi:quota", "raw": { "quota": { "used": 1, "limit": 100 } } }
+          { "providerId": "kimi:quota", "raw": { "quota": { "used": 1, "limit": 100 } } },
+          { "providerId": "copilot", "raw": { "lines": \(lines) } },
+          { "providerId": "copilot:none", "raw": { "lines": [] } }
         ]
         """.utf8)
 
@@ -514,6 +518,10 @@ final class UsageContractTests: XCTestCase {
         let kimi = accounts.first { $0.id == "kimi" }
         XCTAssertEqual(kimi?.details.map(\.label), ["Account", "Foo"])
         XCTAssertEqual(kimi?.moreDetails.isEmpty, true)
+        // So does a sibling whose snapshot has an empty lines array.
+        let copilot = accounts.first { $0.id == "copilot" }
+        XCTAssertEqual(copilot?.details.map(\.label), ["Account", "Foo"])
+        XCTAssertEqual(copilot?.moreDetails.isEmpty, true)
     }
 
     func testDecodesPlanAndRegionOfAQuotaSnapshotAndFlagsBadges() throws {
