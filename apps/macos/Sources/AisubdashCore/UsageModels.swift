@@ -75,13 +75,22 @@ public struct UsageDetail: Hashable, Sendable, Identifiable {
     public let value: String?
     public let expiresAt: Date?
     public let tone: String?
+    public let isBadge: Bool
 
-    public init(id: String, label: String, value: String? = nil, expiresAt: Date? = nil, tone: String? = nil) {
+    public init(
+        id: String,
+        label: String,
+        value: String? = nil,
+        expiresAt: Date? = nil,
+        tone: String? = nil,
+        isBadge: Bool = false
+    ) {
         self.id = id
         self.label = label
         self.value = value
         self.expiresAt = expiresAt
         self.tone = tone
+        self.isBadge = isBadge
     }
 }
 
@@ -112,6 +121,8 @@ public struct UsageAccount: Hashable, Sendable, Identifiable {
         self.observedAt = observedAt
         self.refreshFailed = refreshFailed
     }
+
+    public var valueCount: Int { details.count + moreDetails.count }
 
     /// True when the account reports a quota or a value.
     public var hasReading: Bool {

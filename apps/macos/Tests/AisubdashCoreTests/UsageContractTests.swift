@@ -416,6 +416,125 @@ final class UsageContractTests: XCTestCase {
         XCTAssertTrue(accounts[1].moreDetails.isEmpty)
     }
 
+    func testSplitCountsRawLinesMatchesExactLabelsAndKeepsRepeatedLabelsApart() throws {
+        let providers = Data("""
+        [
+          { "providerId": "grok", "name": "Grok", "enabled": true },
+          { "providerId": "cursor", "name": "Cursor", "enabled": true }
+        ]
+        """.utf8)
+        let snapshots = Data("""
+        [
+          {
+            "providerId": "grok",
+            "raw": {
+              "lines": [
+                { "type": "progress", "label": "Weekly", "used": 1, "limit": 100 },
+                { "type": "barChart", "label": "Usage Trend", "points": [] },
+                { "type": "text", "label": "Yesterday", "value": "$2.13" },
+                { "type": "text", "label": "Included Spend", "value": "$5 of $10" }
+              ]
+            }
+          },
+          {
+            "providerId": "cursor",
+            "raw": {
+              "lines": [
+                { "type": "progress", "label": "Total usage", "used": 4, "limit": 100 },
+                { "type": "text", "label": "Today ", "value": "$1.00" },
+                { "type": "text", "label": "grok-bot-default", "value": "$42.72" },
+                { "type": "text", "label": "grok-bot-default", "value": "$71.02" }
+              ]
+            }
+          }
+        ]
+        """.utf8)
+
+        let accounts = try UsageContractDecoder.decode(providersData: providers, snapshotsData: snapshots).accounts
+
+        // Four raw lines, two of them values: the web card still splits.
+        XCTAssertEqual(accounts[0].details.map(\.label), ["Included Spend"])
+        XCTAssertEqual(accounts[0].moreDetails.map(\.label), ["Yesterday"])
+        // The web matches the label exactly, so "Today " is not a summary line.
+        XCTAssertTrue(accounts[1].details.isEmpty)
+        XCTAssertEqual(accounts[1].moreDetails.map(\.label), ["Today", "grok-bot-default", "grok-bot-default"])
+        XCTAssertEqual(Set(accounts[1].moreDetails.map(\.id)).count, 3)
+    }
+
+    func testGroupedAccountsDropAccountBadgesBeforeTheSplit() throws {
+        let providers = Data("""
+        [
+          { "providerId": "antigravity:a", "name": "Antigravity · a", "enabled": true },
+          { "providerId": "antigravity:b", "name": "Antigravity · b", "enabled": true },
+          { "providerId": "zai", "name": "Z.ai", "enabled": true },
+          { "providerId": "zai:spare", "name": "Z.ai · spare", "enabled": true }
+        ]
+        """.utf8)
+        let lines = """
+        [
+          { "type": "badge", "label": "Account", "text": "someone" },
+          { "type": "progress", "label": "Session", "used": 0, "limit": 100 },
+          { "type": "progress", "label": "Weekly", "used": 1, "limit": 100 },
+          { "type": "text", "label": "Foo", "value": "1" }
+        ]
+        """
+        let snapshots = Data("""
+        [
+          { "providerId": "antigravity:a", "raw": { "lines": \(lines) } },
+          { "providerId": "antigravity:b", "raw": { "lines": \(lines) } },
+          { "providerId": "zai", "raw": { "lines": \(lines) } }
+        ]
+        """.utf8)
+
+        let accounts = try UsageContractDecoder.decode(providersData: providers, snapshotsData: snapshots).accounts
+
+        // Two Antigravity accounts share a web card, which drops the Account badge, leaving three lines.
+        for grouped in accounts.prefix(2) {
+            XCTAssertEqual(grouped.details.map(\.label), ["Foo"])
+            XCTAssertTrue(grouped.moreDetails.isEmpty)
+        }
+        // Z.ai has one account with a snapshot, so its card keeps the badge and splits four lines.
+        XCTAssertEqual(accounts[2].details.map(\.label), ["Account"])
+        XCTAssertEqual(accounts[2].moreDetails.map(\.label), ["Foo"])
+    }
+
+    func testDecodesPlanAndRegionOfAQuotaSnapshotAndFlagsBadges() throws {
+        let providers = Data("""
+        [
+          { "providerId": "minimax", "name": "MiniMax", "enabled": true },
+          { "providerId": "codex:work", "name": "Codex · work", "enabled": true }
+        ]
+        """.utf8)
+        let snapshots = Data("""
+        [
+          {
+            "providerId": "minimax",
+            "raw": {
+              "planName": "Pro (GLOBAL)",
+              "region": "GLOBAL",
+              "quota": { "used": 10, "limit": 100, "format": "count", "suffix": "prompts" }
+            }
+          },
+          {
+            "providerId": "codex:work",
+            "raw": { "lines": [{ "type": "badge", "label": "Status", "text": "No usage data" }] }
+          }
+        ]
+        """.utf8)
+
+        let accounts = try UsageContractDecoder.decode(providersData: providers, snapshotsData: snapshots).accounts
+
+        // As linesFromRaw builds them on the web card.
+        XCTAssertEqual(accounts[0].quotas.map(\.label), ["Usage"])
+        XCTAssertEqual(accounts[0].details.map(\.label), ["Plan", "Region"])
+        XCTAssertEqual(accounts[0].details.map(\.value), ["Pro (GLOBAL)", "GLOBAL"])
+        XCTAssertEqual(accounts[0].details.map(\.isBadge), [false, false])
+        // A placeholder badge is shown but is not a reading.
+        XCTAssertEqual(accounts[1].details.map(\.isBadge), [true])
+        XCTAssertEqual(accounts[1].valueCount, 0)
+        XCTAssertFalse(accounts[1].hasReading)
+    }
+
     func testDecodesUsageAsEmittedByTheBunAPI() throws {
         let providers = Data("""
         [
