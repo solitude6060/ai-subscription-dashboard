@@ -108,6 +108,8 @@
   }
 
   function isXaiEntry(entryKey, entry) {
+    if (String(entryKey).indexOf("cursor::") === 0) return false
+    if (entry && entry.oidc_issuer === "https://cursor.com") return false
     if (String(entryKey).indexOf("https://auth.x.ai::") === 0) return true
     return !!(entry && entry.oidc_issuer === "https://auth.x.ai")
   }

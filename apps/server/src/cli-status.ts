@@ -5,6 +5,7 @@ import {
 import { getProviders, OpenUsagePluginProvider } from "../../../packages/providers/src/index";
 import type { ProviderId, UsageRecord } from "../../../packages/core/src/types";
 import { attachCodexEventScan, saveCodexEventScan } from "./codex-event-refresh";
+import { sharedPoolRecords } from "./shared-pool-refresh";
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 
@@ -144,7 +145,8 @@ async function main() {
       try {
         const detected = await provider.detect();
         if (provider instanceof OpenUsagePluginProvider) await attachCodexEventScan(storage, provider);
-        const records = await provider.refresh();
+        const refreshed = await provider.refresh();
+        const records = await sharedPoolRecords(storage, provider.id, refreshed);
         await storage.upsertUsageRecords(records, { replaceScopes: true });
         if (provider instanceof OpenUsagePluginProvider) {
           const codexEvents = provider.takeCodexEventResult();

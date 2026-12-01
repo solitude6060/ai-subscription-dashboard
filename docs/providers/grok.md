@@ -32,7 +32,7 @@ grok login
 
 OpenUsage reads the same local auth file that the Grok CLI uses. `GROK_HOME` selects that home. When `GROK_HOME` is unset, the file is `~/.grok/auth.json`. A refreshed token is written back to the same path that was read.
 
-An entry is used when its key starts with `https://auth.x.ai::`, or its `oidc_issuer` is `https://auth.x.ai`. Other entries, including `cursor::session`, are skipped. When `OPENUSAGE_GROK_AUTH_ENTRY` is set, only the entry with that exact key is eligible. If that key is missing, OpenUsage reports that Grok is not logged in.
+An entry is used when its key starts with `https://auth.x.ai::`, or its `oidc_issuer` is `https://auth.x.ai`, and it has no Cursor marker. A key starting with `cursor::`, or `oidc_issuer` `https://cursor.com`, is skipped even when the other marker says xAI. When `OPENUSAGE_GROK_AUTH_ENTRY` is set, only the entry with that exact key is eligible. If that key is missing, OpenUsage reports that Grok is not logged in.
 
 A home that contains `bin/agent-host` is owned by Grok Build 2.x. OpenUsage uses the token while it is not expired. It does not call the refresh endpoint and it does not write `auth.json`. When that token is expired, run `grok login` again. A home without `bin/agent-host` still refreshes before expiry when a `refresh_token` is present, and writes the same `auth.json`. If refresh fails, run `grok login` again.
 
@@ -67,7 +67,7 @@ Returns the current weekly pool, reset window, and pay-as-you-go cap. This is th
 }
 ```
 
-Zero values may be omitted. A missing `creditUsagePercent` does not fail the refresh: the Weekly line is omitted and the other lines stay. A present value, including 0, still draws the Weekly line. A missing `onDemandCap`, or `onDemandCap` as `{}`, means pay-as-you-go is disabled.
+Zero values may be omitted. A missing `creditUsagePercent` does not fail the refresh. It omits Weekly only on a unified (`GrokBot`) answer; otherwise it is 0%. A present value, including 0, still draws the Weekly line. A missing `onDemandCap`, or `onDemandCap` as `{}`, means pay-as-you-go is disabled.
 
 Used fields:
 
@@ -108,7 +108,7 @@ These spend tiles are available in the WebUI. The Tauri desktop app shows the we
 
 | Line | Description |
 |------|-------------|
-| Weekly | Percent of the shared weekly pool used. Omitted when `creditUsagePercent` is missing. Replaced by a text pointer when the window matches Cursor's Weekly Pool (see Shared pool). |
+| Weekly | Percent of the shared weekly pool used. A missing `creditUsagePercent` omits Weekly only on a unified (`GrokBot`) answer; otherwise it is 0%. Replaced by a text pointer when the window matches Cursor's Weekly Pool (see Shared pool). |
 | Billing | Badge `Unified Plan` when `productUsage` contains `GrokBot` |
 | Today / Yesterday / Last 30 Days | WebUI session tokens and recorded cost; tokens only when no costs are recorded |
 | Pay as you go | Disabled, or the configured pay-as-you-go cap |

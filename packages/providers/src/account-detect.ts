@@ -100,10 +100,22 @@ function cursorAuthRecord(homePath: string): Record<string, unknown> | null {
   }
 }
 
+function cursorEntryIssuer(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  return (value as { oidc_issuer?: unknown }).oidc_issuer;
+}
+
+function isCursorSignInEntry(key: string, value: unknown): boolean {
+  if (key.startsWith("https://auth.x.ai::")) return false;
+  if (cursorEntryIssuer(value) === "https://auth.x.ai") return false;
+  if (key.startsWith("cursor::")) return true;
+  return cursorEntryIssuer(value) === "https://cursor.com";
+}
+
 function cursorHomeEnvName(homePath: string): string {
   if (existsSync(join(homePath, "bin", "agent-host"))) return "OPENUSAGE_CURSOR_GROK_HOME";
   const auth = cursorAuthRecord(homePath);
-  if (auth && Object.keys(auth).some((key) => key.startsWith("cursor::"))) {
+  if (auth && Object.entries(auth).some(([key, value]) => isCursorSignInEntry(key, value))) {
     return "OPENUSAGE_CURSOR_GROK_HOME";
   }
   if (typeof auth?.accessToken === "string" && !existsSync(cursorStateDb(homePath))) {

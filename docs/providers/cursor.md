@@ -266,7 +266,7 @@ agent login
 
 #### 4) Grok Build 2.x home (read only)
 
-After the legacy CLI file, OpenUsage reads a Cursor sign-in from a Grok home `auth.json`. An entry is usable when its key starts with `cursor::`, or its `oidc_issuer` is `https://cursor.com`, and its `key` is a non-empty string that is not expired. That `key` is sent as the bearer token. An `https://auth.x.ai::` entry in the same file is ignored.
+After the legacy CLI file, OpenUsage reads a Cursor sign-in from a Grok home `auth.json`. An entry is usable when its key starts with `cursor::`, or its `oidc_issuer` is `https://cursor.com`, and it has no xAI marker (a key starting with `https://auth.x.ai::`, or `oidc_issuer` `https://auth.x.ai`). Its `key` must be a non-empty string that is not expired. That `key` is sent as the bearer token. An entry with an xAI marker is ignored even when the other marker says Cursor.
 
 Homes are tried in this order, and the first usable entry wins: `OPENUSAGE_CURSOR_GROK_HOME`, `GROK_HOME`, `~/.grok`, then each other `~/.grok*` directory from the home directory, in name order. The same path is not read twice. OpenUsage does not refresh this token and does not write the file. The Grok Build 2.x CLI owns that refresh.
 
@@ -280,7 +280,7 @@ A pinned home reads one source only.
 - `OPENUSAGE_CURSOR_GROK_HOME`: that Grok home's `auth.json` only. SQLite, the keychain, the legacy CLI file, and other Grok homes are not read.
 - `OPENUSAGE_CURSOR_CLI_CONFIG_DIR`: `<that directory>/auth.json` only, as a legacy CLI file. SQLite, the keychain, and Grok homes are not read.
 
-For a Settings account, the server chooses the variable from the home (`packages/providers/src/account-detect.ts`). A home with `bin/agent-host`, or an `auth.json` entry whose key starts with `cursor::`, sets `OPENUSAGE_CURSOR_GROK_HOME`. A home whose `auth.json` has a string `accessToken` and no `User/globalStorage/state.vscdb` sets `OPENUSAGE_CURSOR_CLI_CONFIG_DIR`. Any other home sets `OPENUSAGE_CURSOR_CONFIG_DIR`. Each choice removes `OPENUSAGE_CURSOR_CONFIG_DIR`, `OPENUSAGE_CURSOR_CLI_CONFIG_DIR`, `OPENUSAGE_CURSOR_GROK_HOME`, and `OPENUSAGE_CURSOR_STATE_DB`, then sets the one variable for that home. A pinned desktop home whose database is encrypted cannot be read.
+For a Settings account, the server chooses the variable from the home (`packages/providers/src/account-detect.ts`). A home with `bin/agent-host`, or an `auth.json` entry the Cursor plugin accepts (key prefix `cursor::` or `oidc_issuer` `https://cursor.com`, and no xAI marker), sets `OPENUSAGE_CURSOR_GROK_HOME`. A home whose `auth.json` has a string `accessToken` and no `User/globalStorage/state.vscdb` sets `OPENUSAGE_CURSOR_CLI_CONFIG_DIR`. Any other home sets `OPENUSAGE_CURSOR_CONFIG_DIR`. Each choice removes `OPENUSAGE_CURSOR_CONFIG_DIR`, `OPENUSAGE_CURSOR_CLI_CONFIG_DIR`, `OPENUSAGE_CURSOR_GROK_HOME`, and `OPENUSAGE_CURSOR_STATE_DB`, then sets the one variable for that home. A pinned desktop home whose database is encrypted cannot be read.
 
 ### Token Refresh
 

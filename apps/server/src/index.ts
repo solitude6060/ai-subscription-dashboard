@@ -9,10 +9,10 @@ import {
   SqliteStorage,
 } from "../../../packages/storage/src/index";
 import { parseAllowanceSpan } from "../../../packages/providers/src/allowance-estimate";
-import { applySharedPool } from "../../../packages/providers/src/shared-pool";
 import { createManualUsageRecord, getProviders, OpenUsagePluginProvider } from "../../../packages/providers/src/index";
 import type { UsageProvider } from "../../../packages/providers/src/index";
 import { attachCodexEventScan, saveCodexEventScan } from "./codex-event-refresh";
+import { sharedPoolRecords } from "./shared-pool-refresh";
 import {
   asProvidersRef,
   assertCodexCompatAccountId,
@@ -495,15 +495,7 @@ async function runProviderRefresh(
       detected = await provider.detect();
       if (provider instanceof OpenUsagePluginProvider) await attachCodexEventScan(storage, provider);
       const refreshed = await provider.refresh();
-      const records = provider.id.split(":")[0] === "grok"
-        ? applySharedPool(
-            provider.id,
-            refreshed,
-            (await storage.listLatestUsageSnapshots()).filter(
-              (row) => row.providerId.split(":")[0] === "cursor",
-            ),
-          )
-        : refreshed;
+      const records = await sharedPoolRecords(storage, provider.id, refreshed);
       const current = (await storage.listProviderStatus()).find((status) => status.providerId === provider.id);
       if (!providersRef.current.includes(provider) || (existing && !current)) continue;
       await storage.upsertUsageRecords(records, { replaceScopes: true });

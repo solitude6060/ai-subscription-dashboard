@@ -240,7 +240,7 @@ Pi 憑證，也不儲存訊息內容。
 
 ## Grok (xAI account) 設定
 
-Grok Build 沿用原本 OpenUsage 的 `plugins/grok/plugin.js`。先執行 `grok login`。WebUI 會讀 `~/.grok/auth.json`（依 process `HOME` 展開）。`$GROK_HOME` 只用在 session 完成回合紀錄，不會改 `auth.json` 路徑。
+Grok Build 沿用原本 OpenUsage 的 `plugins/grok/plugin.js`。先執行 `grok login`。有設定 `$GROK_HOME` 時，`auth.json` 在 `$GROK_HOME/auth.json`；沒有設定時在 `~/.grok/auth.json`。家目錄含有 `bin/agent-host` 時只讀，不更新也不寫回。`$GROK_HOME` 也用來找 session 完成回合紀錄。
 
 儀表板的週配額與 pay-as-you-go 來自 Grok CLI billing API。Grok refresh 成功後，卡片上的 Today／Yesterday／Last 30 Days 與 Tokens 頁共用 `~/.grok/sessions/**/updates.jsonl` 裡已完成的回合（`turn_completed`／`modelUsage`），不再使用有容量上限的 `unified.jsonl` debug log。花費使用 CLI 記錄的費用；沒有費用的回合仍計入 token，費用加總為 $0。整個期間都沒有費用紀錄時，只顯示 token；沒有 token 時省略該期間。token 為輸入加輸出，不重複加上 reasoning。Today／Yesterday 使用伺服器本地日，Last 30 Days 涵蓋更新當下往前 30 × 24 小時，Tokens 頁的 Grok 每日用量仍維持 UTC 日。複製的 session 依 `eventId` 與 model 各算一次；子 session、resume、fork 都會列入。Cursor 帳單裡的 Grok 仍掛在 Grok Build (Cursor account) 底下。
 

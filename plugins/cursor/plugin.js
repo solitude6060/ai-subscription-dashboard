@@ -203,6 +203,8 @@
   }
 
   function isCursorGrokEntry(entryKey, entry) {
+    if (String(entryKey).indexOf("https://auth.x.ai::") === 0) return false
+    if (entry && entry.oidc_issuer === "https://auth.x.ai") return false
     if (String(entryKey).indexOf("cursor::") === 0) return true
     return !!(entry && entry.oidc_issuer === "https://cursor.com")
   }
@@ -1001,6 +1003,13 @@
     return "unknown"
   }
 
+  function usageBillingCycleMs(usage) {
+    var start = Number(usage && usage.billingCycleStart)
+    var end = Number(usage && usage.billingCycleEnd)
+    if (!Number.isFinite(start) || !Number.isFinite(end) || !(end > start)) return 0
+    return end - start
+  }
+
   function cursorPlanFieldRepr(present, value) {
     if (!present) return "absent"
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
@@ -1051,7 +1060,16 @@
     }))
   }
 
-  function appendAdditionalUsage(ctx, lines, usage, hard) {
+  function finiteAmount(value) {
+    if (typeof value === "number") return Number.isFinite(value) ? value : null
+    if (typeof value !== "string") return null
+    var trimmed = value.trim()
+    if (!trimmed) return null
+    var parsed = Number(trimmed)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+
+  function appendAdditionalUsage(ctx, lines, usage, hard, prepaid) {
     if (!hard) return
     if (hard.noUsageBasedAllowed === true) {
       lines.push(ctx.line.text({ label: "Additional Usage", value: "Off" }))
@@ -1066,9 +1084,14 @@
     }
     if (!(limit > 0)) return
     var usedCents = 0
-    var su = usage && usage.spendLimitUsage
-    if (su && typeof su.individualUsed === "number" && Number.isFinite(su.individualUsed)) {
-      usedCents = su.individualUsed
+    var spent = finiteAmount(prepaid && prepaid.spentThisMonthCents)
+    if (spent !== null) {
+      usedCents = spent
+    } else {
+      var su = usage && usage.spendLimitUsage
+      if (su && typeof su.individualUsed === "number" && Number.isFinite(su.individualUsed)) {
+        usedCents = su.individualUsed
+      }
     }
     lines.push(ctx.line.progress({
       label: "Additional Usage",
@@ -1283,8 +1306,12 @@
     }
 
     const planShape = readCursorPlanShape(planBody)
-    const billingKind = classifyCursorPlan(planShape)
+    let billingKind = classifyCursorPlan(planShape)
     if (billingKind === "unknown") logUnknownCursorPlan(ctx, planShape)
+    if (planBody == null) {
+      var cycleMs = usageBillingCycleMs(usage)
+      if (cycleMs > 0 && cycleMs <= 8 * DAY_MS) billingKind = "unified"
+    }
 
     const normalizedPlanName = typeof planName === "string"
       ? planName.toLowerCase()
@@ -1417,8 +1444,9 @@
         resetsAt: ctx.util.toIso(usage.billingCycleEnd),
         periodDurationMs: billingPeriodMs,
       }))
-      appendPrepaidCredit(ctx, lines, readOptionalConnect(ctx, PREPAID_URL, accessToken, "prepaid billing"))
-      appendAdditionalUsage(ctx, lines, usage, readOptionalConnect(ctx, HARD_LIMIT_URL, accessToken, "hard limit"))
+      var prepaid = readOptionalConnect(ctx, PREPAID_URL, accessToken, "prepaid billing")
+      appendPrepaidCredit(ctx, lines, prepaid)
+      appendAdditionalUsage(ctx, lines, usage, readOptionalConnect(ctx, HARD_LIMIT_URL, accessToken, "hard limit"), prepaid)
     } else if (isTeamAccount) {
       if (!hasPlanUsageLimit) {
         ctx.host.log.warn("team-inferred account missing planUsage.limit, attempting REST usage API fallback")

@@ -218,7 +218,7 @@ The dashboard accepts comma thousands separators in CLI values. The usage rate a
 
 ## Grok (xAI account) Notes
 
-Grok Build uses the original `plugins/grok/plugin.js` adapter. Sign in with `grok login`. The plugin reads `~/.grok/auth.json` (expanded from the process `HOME`). `$GROK_HOME` is used for session transcripts, not for `auth.json`.
+Grok Build uses the original `plugins/grok/plugin.js` adapter. Sign in with `grok login`. `auth.json` follows `$GROK_HOME` when that variable is set, and is `~/.grok/auth.json` otherwise. A home with `bin/agent-host` is read only. `$GROK_HOME` also selects session transcripts.
 
 Dashboard weekly pool and pay-as-you-go come from the Grok CLI billing API. Card spend tiles (Today / Yesterday / Last 30 Days) and the Tokens page share completed turns in `~/.grok/sessions/**/updates.jsonl` (`turn_completed` / `modelUsage`) after a successful Grok refresh. The capped `unified.jsonl` debug log is not used. Costs come from the CLI's recorded cost; turns without a cost contribute tokens and $0. A period with no recorded costs shows tokens only, and a period with no tokens is omitted. Tokens are input plus output, without adding reasoning again. Today and Yesterday use the server's local days, Last 30 Days covers the rolling 30 × 24 hours ending at refresh time, and Tokens-page Grok days remain UTC. Copied events count once per `eventId` and model. Child, resumed, and forked sessions are included. Cursor-billed Grok stays under Grok Build (Cursor account).
 
