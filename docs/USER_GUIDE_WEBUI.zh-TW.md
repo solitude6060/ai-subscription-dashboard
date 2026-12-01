@@ -13,10 +13,10 @@
 - Claude Code
 - Codex CLI
 - [Google Colab](providers/colab.md)（運算單位餘額）
-- Cursor
+- Grok Build (Cursor account)
 - Devin
 - Factory / Droid
-- Grok Build（週配額、pay-as-you-go，以及 Today／Yesterday／Last 30 Days 和 Tokens 頁共用的 Grok CLI session transcripts（本機完成回合紀錄））
+- Grok (xAI account)（週配額、pay-as-you-go，以及 Today／Yesterday／Last 30 Days 和 Tokens 頁共用的 Grok CLI session transcripts（本機完成回合紀錄））
 - GitHub Copilot CLI
 - JetBrains AI Assistant
 - Kimi
@@ -28,6 +28,8 @@
 - Synthetic
 - Z.ai
 - Gemini CLI / Google AI Pro coding usage
+
+Cursor 已於 2026-11-30 更名為 Grok Build，卡片 `Grok Build (Cursor account)` 讀取 Cursor 帳號、`Grok (xAI account)` 讀取 xAI 帳號，而且兩張卡片都保留既有歷史。
 - MiniMax Token Plan quota
 - 手動記錄的使用量
 
@@ -156,9 +158,9 @@ Providers 頁面顯示各 provider 狀態：
 - last error
 - refresh button
 
-Amp、Antigravity、Claude Code、Codex、Cursor、Devin、Factory、Grok Build、GitHub Copilot、JetBrains AI Assistant、Kimi、Kiro、OpenCode Go、Perplexity、Synthetic、Z.ai 目前透過原本 OpenUsage provider plugin adapter refresh；OpenRouter 則由上游 Swift provider 移植成 plugin，API key 讀自 `~/.config/openusage/openrouter.json`（每次 refresh 重新讀取，不必重啟）或環境變數 `OPENROUTER_API_KEY`。Ollama 同樣透過 plugin adapter 更新 Cloud 額度，預設為停用：本機只要跑過 Ollama 就會有 `~/.ollama/id_ed25519`，無法判斷是否使用 Cloud，所以需要自行在 Providers 頁開啟「Enabled」。Gemini CLI / Google AI Pro 仍主要透過 `ccusage` 匯入，因為原本 repo 目前沒有 Gemini provider plugin。
+Amp、Antigravity、Claude Code、Codex、Grok Build (Cursor account)、Devin、Factory、Grok (xAI account)、GitHub Copilot、JetBrains AI Assistant、Kimi、Kiro、OpenCode Go、Perplexity、Synthetic、Z.ai 目前透過原本 OpenUsage provider plugin adapter refresh；OpenRouter 則由上游 Swift provider 移植成 plugin，API key 讀自 `~/.config/openusage/openrouter.json`（每次 refresh 重新讀取，不必重啟）或環境變數 `OPENROUTER_API_KEY`。Ollama 同樣透過 plugin adapter 更新 Cloud 額度，預設為停用：本機只要跑過 Ollama 就會有 `~/.ollama/id_ed25519`，無法判斷是否使用 Cloud，所以需要自行在 Providers 頁開啟「Enabled」。Gemini CLI / Google AI Pro 仍主要透過 `ccusage` 匯入，因為原本 repo 目前沒有 Gemini provider plugin。
 
-Grok Build 的 Today／Yesterday／Last 30 Days 與 Tokens 頁共用本機完成回合紀錄。花費使用 CLI 記錄的費用；沒有費用的回合仍計入 token，費用加總為 $0。整個期間都沒有費用紀錄時，只顯示 token；沒有 token 時省略該期間。Today／Yesterday 使用伺服器本地日，Last 30 Days 涵蓋更新當下往前 30 × 24 小時；Tokens 頁的 Grok 每日用量仍維持 UTC 日。
+Grok (xAI account) 的 Today／Yesterday／Last 30 Days 與 Tokens 頁共用本機完成回合紀錄。花費使用 CLI 記錄的費用；沒有費用的回合仍計入 token，費用加總為 $0。整個期間都沒有費用紀錄時，只顯示 token；沒有 token 時省略該期間。Today／Yesterday 使用伺服器本地日，Last 30 Days 涵蓋更新當下往前 30 × 24 小時；Tokens 頁的 Grok 每日用量仍維持 UTC 日。
 
 Google Colab 由 WebUI 伺服器以 `colab usage` 讀取。請在伺服器使用的作業系統帳號安裝並登入 `google-colab-cli`。可在啟動伺服器前用 `COLAB_CLI_PATH` 指定執行檔的完整路徑，路徑無效時更新會失敗。變數未設定或只有空白時，伺服器依序查找自身的 `PATH` 和 `$HOME/.local/bin/colab`。到 **Providers** 頁更新 **Google Colab** 後，儀表板會顯示運算單位餘額。更新出錯時，可在 **Providers** 頁查看原因。
 
@@ -190,7 +192,7 @@ Tokens 頁面依時間區間加總本機 `usage_records` 的 token：
 - 父層總量以 M／B 縮寫，展開後顯示完整 token 整數
 - 已知的 routing、日期 revision 與 inference profile 名稱差異會歸入同一 model family；
   不同 model 版本仍分開顯示
-- Claude／Codex 會使用本機 usage logs；Cursor 會使用完整取得的 usage events；Grok Build 會使用 Grok CLI session transcripts（`~/.grok/sessions/**/updates.jsonl` 裡的完成回合）
+- Claude／Codex 會使用本機 usage logs；Grok Build (Cursor account) 會使用完整取得的 usage events；Grok (xAI account) 會使用 Grok CLI session transcripts（`~/.grok/sessions/**/updates.jsonl` 裡的完成回合）
 - 多個 Codex 帳號的 `sessions` 目錄若解析後是同一個目錄，Tokens 只保留該目錄本體那個帳號的列。另一個帳號的配額卡仍分開更新，卡片上的 Today／Last 30 Days 也仍會顯示。
 - Pi 的 `anthropic`／`claude-agent-sdk`／`openai-codex` assistant 用量，在 Claude／Codex 更新成功後加入既有 provider。掃描最近 30 天的 `~/.pi/agent/sessions/**/*.jsonl`，也支援 `PI_CODING_AGENT_SESSION_DIR` 與 `PI_CODING_AGENT_DIR`。重複訊息 ID 只計一次，以 `Pi Session` 紀錄與 ccusage 分別保存。
 - 只有一個 Codex provider 時會接收 Pi Codex 用量；設定多個帳號時，只有登入帳號 ID 與 Pi `openai-codex` OAuth 登入相同者接收。沒有符合帳號就略過，停用帳號的用量不會重新分配。Claude 只在沒有設定 Claude 帳號時，由預設 provider 接收 Pi 用量。Pi 登入檔只讀取，不匯入或更新憑證。
@@ -203,7 +205,7 @@ Tokens 頁面依時間區間加總本機 `usage_records` 的 token：
 按下 Refresh All 或等待自動 refresh 後，上述來源會更新對應日期與 model 的 token
 records。Claude／Codex plugin refresh 失敗時，本機 `ccusage` token 數值仍會保留；plugin
 refresh 成功時，同日期的重疊 token 數值會被取代，舊有費用與來源資料仍會保留。Cursor
-events 必須完整取得才會寫入，避免把部分資料顯示成完整總量。Grok Build 的 Tokens 列來自
+events 必須完整取得才會寫入，避免把部分資料顯示成完整總量。Grok (xAI account) 的 Tokens 列來自
 完成的 CLI session turns，不含 Cursor 帳單裡的 Grok。只提供即時配額的 provider
 不會列入 token totals。
 
@@ -274,7 +276,7 @@ Settings 頁面包含：
 - MiniMax tracking method
 - Manual entry form
 
-**Provider Accounts**：先選 Provider（目前支援 Codex、Claude Code、Cursor、Antigravity），再按「Detect Homes」找出已登入的家目錄，或手動填標籤與路徑。同一個 Provider 有兩個以上啟用中的帳號時，儀表板把它們放在同一張卡片，每個帳號一欄；所有帳號回報相同的用量與重置時間時，卡片會註明。Codex 使用 `CODEX_HOME`；Claude Code 使用 `CLAUDE_CONFIG_DIR`；Cursor 使用 `OPENUSAGE_CURSOR_CONFIG_DIR`；Antigravity CLI（例如本機 `agy`／`agy1`／`agy2`：預設 `~/.gemini` 與 `~/.agy-homes/<profile>`）使用 `OPENUSAGE_ANTIGRAVITY_CLI_HOME`，IDE 設定目錄使用 `OPENUSAGE_ANTIGRAVITY_CONFIG_DIR`。Cursor app 3.31 起把登入 token 加密後存進 `state.vscdb`（開頭為 `cursor-safe-storage:`），WebUI 無法讀取這種值；沒有在 Settings 指定家目錄的預設 Cursor 帳號會改讀 Cursor CLI 的 `~/.config/cursor/auth.json`，只取 access token，不更新也不寫回，執行過 `agent login` 即可。在 Settings 指定家目錄的 Cursor 帳號不讀這個檔案，資料庫加密時卡片顯示 `Cursor app sign-in is encrypted`。Linux 上的 `agy` 1.5.9 把登入 token 存在系統 keyring（Secret Service），預設家目錄因此沒有 token 檔；家目錄設為 `$HOME` 的帳號會改讀 keyring 裡 `agy` 的 token（只有 Antigravity plugin 能讀，且只讀 `gemini`／`antigravity` 這一筆），Account badge 顯示這筆資料裡的信箱。這個 token 由執行中的 `agy` 每小時更新，`agy` 約一小時沒有執行時，卡片會顯示登入提示。keyring 上鎖時不會跳出解鎖視窗，伺服器 log 會記錄 `keyring item is locked`，卡片同樣顯示登入提示。Detect 若讀得到 Google 信箱（CLI 的 `id_token`、IDE 的 `antigravityAuthStatus`），Detected Homes 會列出該信箱；若某個 home 與已追蹤的帳號是同一個 Google 帳號，會註明，避免重複加入。帳號欄位標題使用 Account badge 的信箱。Antigravity 卡片顯示 Session／Weekly（Gemini 共用額度的 5 小時與每週）、Argon Weekly（有回報時）、Claude／Claude Weekly（Claude 與 GPT 共用額度）。尚未新增任何帳號時，行為與原本單一 Provider 卡片相同。
+**Provider Accounts**：先選 Provider（目前支援 Codex、Claude Code、Grok Build (Cursor account)、Antigravity），再按「Detect Homes」找出已登入的家目錄，或手動填標籤與路徑。同一個 Provider 有兩個以上啟用中的帳號時，儀表板把它們放在同一張卡片，每個帳號一欄；所有帳號回報相同的用量與重置時間時，卡片會註明。Codex 使用 `CODEX_HOME`；Claude Code 使用 `CLAUDE_CONFIG_DIR`；Cursor 使用 `OPENUSAGE_CURSOR_CONFIG_DIR`；Antigravity CLI（例如本機 `agy`／`agy1`／`agy2`：預設 `~/.gemini` 與 `~/.agy-homes/<profile>`）使用 `OPENUSAGE_ANTIGRAVITY_CLI_HOME`，IDE 設定目錄使用 `OPENUSAGE_ANTIGRAVITY_CONFIG_DIR`。Cursor app 3.31 起把登入 token 加密後存進 `state.vscdb`（開頭為 `cursor-safe-storage:`），WebUI 無法讀取這種值；沒有在 Settings 指定家目錄的預設 Cursor 帳號會改讀 Cursor CLI 的 `~/.config/cursor/auth.json`，只取 access token，不更新也不寫回，執行過 `agent login` 即可。在 Settings 指定家目錄的 Cursor 帳號不讀這個檔案，資料庫加密時卡片顯示 `Cursor app sign-in is encrypted`。Linux 上的 `agy` 1.5.9 把登入 token 存在系統 keyring（Secret Service），預設家目錄因此沒有 token 檔；家目錄設為 `$HOME` 的帳號會改讀 keyring 裡 `agy` 的 token（只有 Antigravity plugin 能讀，且只讀 `gemini`／`antigravity` 這一筆），Account badge 顯示這筆資料裡的信箱。這個 token 由執行中的 `agy` 每小時更新，`agy` 約一小時沒有執行時，卡片會顯示登入提示。keyring 上鎖時不會跳出解鎖視窗，伺服器 log 會記錄 `keyring item is locked`，卡片同樣顯示登入提示。Detect 若讀得到 Google 信箱（CLI 的 `id_token`、IDE 的 `antigravityAuthStatus`），Detected Homes 會列出該信箱；若某個 home 與已追蹤的帳號是同一個 Google 帳號，會註明，避免重複加入。帳號欄位標題使用 Account badge 的信箱。Antigravity 卡片顯示 Session／Weekly（Gemini 共用額度的 5 小時與每週）、Argon Weekly（有回報時）、Claude／Claude Weekly（Claude 與 GPT 共用額度）。尚未新增任何帳號時，行為與原本單一 Provider 卡片相同。
 
 Manual entry form 可以手動新增 usage record，適合目前沒有自動 provider 的服務。
 

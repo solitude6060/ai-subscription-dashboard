@@ -976,7 +976,17 @@
     }
   }
 
-  function buildRequestBasedResult(ctx, accessToken, planName, unavailableMessage) {
+  function formatCursorPlan(ctx, planName, includedUsagePeriod) {
+    if (!planName) return null
+    var planLabel = ctx.fmt.planLabel(planName)
+    if (!planLabel) return null
+    if (includedUsagePeriod === "INCLUDED_USAGE_PERIOD_MONTHLY") {
+      return planLabel + " · Monthly"
+    }
+    return planLabel
+  }
+
+  function buildRequestBasedResult(ctx, accessToken, planName, unavailableMessage, includedUsagePeriod) {
     var requestUsage = fetchRequestBasedUsage(ctx, accessToken)
     var lines = []
 
@@ -1014,39 +1024,38 @@
         : null,
     })
 
-    var plan = null
-    if (planName) {
-      var planLabel = ctx.fmt.planLabel(planName)
-      if (planLabel) plan = planLabel
-    }
+    var plan = formatCursorPlan(ctx, planName, includedUsagePeriod)
 
     return { plan: plan, lines: lines }
   }
 
-  function buildEnterpriseResult(ctx, accessToken, planName) {
+  function buildEnterpriseResult(ctx, accessToken, planName, includedUsagePeriod) {
     return buildRequestBasedResult(
       ctx,
       accessToken,
       planName,
-      "Enterprise usage data unavailable. Try again later."
+      "Enterprise usage data unavailable. Try again later.",
+      includedUsagePeriod
     )
   }
 
-  function buildTeamRequestBasedResult(ctx, accessToken, planName) {
+  function buildTeamRequestBasedResult(ctx, accessToken, planName, includedUsagePeriod) {
     return buildRequestBasedResult(
       ctx,
       accessToken,
       planName,
-      "Team request-based usage data unavailable. Try again later."
+      "Team request-based usage data unavailable. Try again later.",
+      includedUsagePeriod
     )
   }
 
-  function buildUnknownRequestBasedResult(ctx, accessToken, planName) {
+  function buildUnknownRequestBasedResult(ctx, accessToken, planName, includedUsagePeriod) {
     return buildRequestBasedResult(
       ctx,
       accessToken,
       planName,
-      "Cursor request-based usage data unavailable. Try again later."
+      "Cursor request-based usage data unavailable. Try again later.",
+      includedUsagePeriod
     )
   }
 
@@ -1145,13 +1154,19 @@
 
     // Fetch plan info early (needed for request-based fallback detection)
     let planName = ""
+    let includedUsagePeriod = ""
     let planInfoUnavailable = false
     try {
       const planResp = connectPost(ctx, PLAN_URL, accessToken)
       if (planResp.status >= 200 && planResp.status < 300) {
         const plan = ctx.util.tryParseJson(planResp.bodyText)
-        if (plan && plan.planInfo && plan.planInfo.planName) {
-          planName = plan.planInfo.planName
+        if (plan && plan.planInfo) {
+          if (plan.planInfo.planName) {
+            planName = plan.planInfo.planName
+          }
+          if (typeof plan.planInfo.includedUsagePeriod === "string") {
+            includedUsagePeriod = plan.planInfo.includedUsagePeriod
+          }
         }
       } else {
         planInfoUnavailable = true
@@ -1184,10 +1199,10 @@
     if (needsRequestBasedFallback) {
       if (normalizedPlanName === "enterprise") {
         ctx.host.log.info("detected enterprise account, using REST usage API")
-        return buildEnterpriseResult(ctx, accessToken, planName)
+        return buildEnterpriseResult(ctx, accessToken, planName, includedUsagePeriod)
       }
       ctx.host.log.info("detected team request-based account, using REST usage API")
-      return buildTeamRequestBasedResult(ctx, accessToken, planName)
+      return buildTeamRequestBasedResult(ctx, accessToken, planName, includedUsagePeriod)
     }
 
     const needsFallbackWithoutPlanInfo = usage.enabled !== false &&
@@ -1197,13 +1212,13 @@
       planInfoUnavailable
     if (needsFallbackWithoutPlanInfo) {
       ctx.host.log.info("plan info unavailable with missing planUsage, attempting REST usage API fallback")
-      return buildUnknownRequestBasedResult(ctx, accessToken, planName)
+      return buildUnknownRequestBasedResult(ctx, accessToken, planName, includedUsagePeriod)
     }
 
     if (usage.enabled !== false && planUsageLimitMissing && !hasTotalUsagePercent) {
       ctx.host.log.warn("planUsage.limit missing, attempting REST usage API fallback")
       try {
-        return buildUnknownRequestBasedResult(ctx, accessToken, planName)
+        return buildUnknownRequestBasedResult(ctx, accessToken, planName, includedUsagePeriod)
       } catch (e) {
         ctx.host.log.warn("REST usage fallback unavailable: " + String(e))
       }
@@ -1226,13 +1241,7 @@
 
     const stripeBalanceCents = fetchStripeBalance(ctx, accessToken) || 0
 
-    let plan = null
-    if (planName) {
-      const planLabel = ctx.fmt.planLabel(planName)
-      if (planLabel) {
-        plan = planLabel
-      }
-    }
+    const plan = formatCursorPlan(ctx, planName, includedUsagePeriod)
 
     const lines = []
     const pu = usage.planUsage
@@ -1290,7 +1299,7 @@
     if (isTeamAccount) {
       if (!hasPlanUsageLimit) {
         ctx.host.log.warn("team-inferred account missing planUsage.limit, attempting REST usage API fallback")
-        return buildUnknownRequestBasedResult(ctx, accessToken, planName)
+        return buildUnknownRequestBasedResult(ctx, accessToken, planName, includedUsagePeriod)
       }
       lines.push(ctx.line.progress({
         label: "Total usage",

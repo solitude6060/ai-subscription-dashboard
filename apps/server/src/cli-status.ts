@@ -197,7 +197,8 @@ async function main() {
     "claude-code": "Claude Code",
     codex: "Codex",
     colab: "Google Colab",
-    cursor: "Cursor",
+    cursor: "Grok Build (Cursor account)",
+    grok: "Grok (xAI account)",
     "github-copilot": "GitHub Copilot",
     minimax: "MiniMax",
   };

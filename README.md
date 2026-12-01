@@ -10,7 +10,7 @@
 
 **2026-09-20**
 
-- **Grok Build Tokens:** The Tokens page lists **Grok Build** (the Grok CLI / Grok Build login, provider id `grok`) from completed session transcripts at `~/.grok/sessions/**/updates.jsonl`, matching original OpenUsage. Grok models billed through Cursor stay under Cursor.
+- **Grok Build Tokens:** The Tokens page lists **Grok (xAI account)** (the Grok CLI / Grok Build login, provider id `grok`) from completed session transcripts at `~/.grok/sessions/**/updates.jsonl`, matching original OpenUsage. Grok models billed through Cursor stay under Cursor.
 
 **2026-08-18**
 
@@ -138,9 +138,9 @@ OpenUsage lives in your menu bar and shows you how much of your AI coding subscr
 - [**Claude**](docs/providers/claude.md) / session, weekly, extra usage, dollar credits, rate limit resets, live profile plan, local token usage (ccusage and Pi sessions in WebUI)
 - [**Codex**](docs/providers/codex.md) / session, weekly, reviews, credits, reset-credit expiry, Pi session usage in WebUI
 - [**Copilot**](docs/providers/copilot.md) / premium, chat, completions
-- [**Cursor**](docs/providers/cursor.md) / credits, total usage, auto usage, API usage, on-demand, CLI auth
+- [**Grok Build (Cursor account)**](docs/providers/cursor.md) / credits, total usage, auto usage, API usage, on-demand, CLI auth
 - [**Factory / Droid**](docs/providers/factory.md) / standard, premium tokens
-- [**Grok Build**](docs/providers/grok.md) / weekly pool, plan, pay-as-you-go cap, local spend, Tokens-page session transcripts
+- [**Grok (xAI account)**](docs/providers/grok.md) / weekly pool, plan, pay-as-you-go cap, local spend, Tokens-page session transcripts
 - [**JetBrains AI Assistant**](docs/providers/jetbrains-ai-assistant.md) / quota, remaining
 - [**Kiro**](docs/providers/kiro.md) / credits, bonus credits, overages
 - [**Kimi Code**](docs/providers/kimi.md) / session, weekly
@@ -152,6 +152,8 @@ OpenUsage lives in your menu bar and shows you how much of your AI coding subscr
 - [**Synthetic**](docs/providers/synthetic.md) / API usage
 - [**Devin**](docs/providers/devin.md) / weekly quota, extra usage
 - [**Z.ai**](docs/providers/zai.md) / session, weekly, web searches
+
+Cursor was renamed Grok Build on 2026-11-30. The card named `Grok Build (Cursor account)` reads the Cursor account and `Grok (xAI account)` reads the xAI account, and both keep their history.
 
 Community contributions welcome.
 
@@ -168,10 +170,10 @@ Current WebUI provider support:
 - Claude Code via the original `plugins/claude/plugin.js` adapter (optional multi-home via Settings → Provider Accounts)
 - Codex via the original `plugins/codex/plugin.js` adapter (optional multi-home via Settings → Provider Accounts)
 - [Google Colab](docs/providers/colab.md) via `colab usage` on the WebUI server for compute-unit balance and usage rate
-- Cursor via the original `plugins/cursor/plugin.js` adapter (optional multi-home via Settings → Provider Accounts)
+- Grok Build (Cursor account) via the original `plugins/cursor/plugin.js` adapter (optional multi-home via Settings → Provider Accounts)
 - Devin via the original `plugins/devin/plugin.js` adapter
 - Factory via the original `plugins/factory/plugin.js` adapter
-- Grok Build via the original `plugins/grok/plugin.js` adapter — weekly shared pool, plan, pay-as-you-go cap, local spend tiles, and Tokens-page session transcripts
+- Grok (xAI account) via the original `plugins/grok/plugin.js` adapter — weekly shared pool, plan, pay-as-you-go cap, local spend tiles, and Tokens-page session transcripts
 - GitHub Copilot via the original `plugins/copilot/plugin.js` adapter
 - JetBrains AI Assistant via the original `plugins/jetbrains-ai-assistant/plugin.js` adapter
 - Kimi via the original `plugins/kimi/plugin.js` adapter
@@ -200,7 +202,7 @@ value is that day's ccusage cost split by each account's share of the day's even
 Claude and Codex daily rows use this computer's local day. Cursor and Grok daily rows use UTC days.
 Quota history retains each percent change and any absolute limit supplied by the provider.
 Cursor-billed Grok stays
-under Cursor. Grok Build is omitted until a Grok refresh finds `turn_completed` rows.
+under Grok Build (Cursor account). Grok (xAI account) is omitted until a Grok refresh finds `turn_completed` rows.
 
 Pi usage joins the existing Claude and Codex providers after a successful refresh. The
 scanner reads the last 30 days from `~/.pi/agent/sessions` (or the Pi directory overrides),

@@ -1,8 +1,10 @@
-# Grok Build
+# Grok (xAI account)
 
 Tracks Grok Build credit usage from the local Grok CLI login.
 
 > Reverse-engineered, undocumented API. May change without notice.
+
+Cursor was renamed Grok Build on 2026-11-30. The card named `Grok Build (Cursor account)` reads the Cursor account and `Grok (xAI account)` reads the xAI account, and both keep their history.
 
 ## Overview
 
@@ -16,7 +18,7 @@ Tracks Grok Build credit usage from the local Grok CLI login.
 - **Plan source:** `GET /settings` (`subscription_tier_display`)
 - **Reset period:** current weekly period from the credits response
 
-This is the Grok Build CLI provider. SuperGrok and other unified-billing accounts use a weekly shared pool. The older monthly credits meter is no longer shown. Cursor-billed Grok usage stays under Cursor.
+This is the Grok Build CLI provider. SuperGrok and other unified-billing accounts use a weekly shared pool. The older monthly credits meter is no longer shown. Cursor-billed Grok usage stays under Grok Build (Cursor account).
 
 ## Setup
 
@@ -98,7 +100,7 @@ These spend tiles are available in the WebUI. The Tauri desktop app shows the we
 | Today / Yesterday / Last 30 Days | WebUI session tokens and recorded cost; tokens only when no costs are recorded |
 | Pay as you go | Disabled, or the configured pay-as-you-go cap |
 
-The Tokens page lists this provider as **Grok Build**. Its token totals come from session transcripts, not from the weekly pool and not from Cursor.
+The Tokens page lists this provider as **Grok (xAI account)**. Its token totals come from session transcripts, not from the weekly pool and not from Grok Build (Cursor account).
 
 ## Errors
 

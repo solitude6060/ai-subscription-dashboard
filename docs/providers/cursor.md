@@ -1,6 +1,8 @@
-# Cursor
+# Grok Build (Cursor account)
 
 > Reverse-engineered, undocumented API. May change without notice.
+
+Cursor was renamed Grok Build on 2026-11-30. The card named `Grok Build (Cursor account)` reads the Cursor account and `Grok (xAI account)` reads the xAI account, and both keep their history.
 
 ## Overview
 
