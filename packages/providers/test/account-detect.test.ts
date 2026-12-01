@@ -362,6 +362,23 @@ describe("applyProviderHomeEnv", () => {
     expect(desktopEnv.OPENUSAGE_CURSOR_GROK_HOME).toBeUndefined();
     expect(desktopEnv.OPENUSAGE_CURSOR_STATE_DB).toBeUndefined();
   });
+
+  test("maps an auth.json cursor issuer without a cursor key prefix to OPENUSAGE_CURSOR_GROK_HOME", () => {
+    const root = mkdtempSync(join(tmpdir(), "openusage-account-detect-cursor-issuer-"));
+    tempDirs.push(root);
+    const home = join(root, "issuer-home");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(
+      join(home, "auth.json"),
+      JSON.stringify({
+        session: { oidc_issuer: "https://cursor.com" },
+      }),
+    );
+
+    const env: NodeJS.ProcessEnv = {};
+    applyProviderHomeEnv(env, "cursor", home);
+    expect(env.OPENUSAGE_CURSOR_GROK_HOME).toBe(home);
+  });
 });
 
 describe("detectCursorHomes real path", () => {

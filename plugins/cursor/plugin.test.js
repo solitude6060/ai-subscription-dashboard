@@ -435,6 +435,22 @@ describe("cursor plugin", () => {
       expect(usageCall(ctx)[0].headers.Authorization).toBe("Bearer " + cursorToken)
     })
 
+    it("does not use an xAI-prefixed entry when its issuer is Cursor", async () => {
+      const ctx = makeCtx()
+      const conflictToken = makeJwt({ exp: futureExp, sub: "auth0|conflict" })
+      seedEmptySqlite(ctx)
+      ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+        "https://auth.x.ai::x": {
+          key: conflictToken,
+          oidc_issuer: "https://cursor.com",
+        },
+      }))
+
+      const plugin = await loadPlugin()
+      expect(() => plugin.probe(ctx)).toThrow("Not logged in")
+      expect(ctx.host.http.request).not.toHaveBeenCalled()
+    })
+
     it("reads GROK_HOME before ~/.grok and does not read the same home twice", async () => {
       const ctx = makeCtx()
       const homeToken = makeJwt({ exp: futureExp, sub: "auth0|grok-env" })
@@ -3406,5 +3422,66 @@ describe("cursor plan shape", () => {
     expect(result.lines.find((line) => line.label === "Prepaid Credit")).toBeUndefined()
     expect(ctx.host.log.warn).toHaveBeenCalled()
     expect(ctx.host.log.warn.mock.calls.some((call) => String(call[0]).toLowerCase().includes("prepaid"))).toBe(true)
+  })
+
+  it("classifies a failed GetPlanInfo with a cycle of at most 8 days as unified and keeps a monthly cycle on today's lines", async () => {
+    const sevenDayUsage = {
+      enabled: true,
+      billingCycleStart: String(unifiedStartMs),
+      billingCycleEnd: String(cycleEndMs),
+      planUsage: { totalPercentUsed: 40 },
+    }
+    const planFailed = (url) => {
+      if (url.includes("GetPlanInfo")) return { status: 500, bodyText: "" }
+      return null
+    }
+
+    const { result: weekly } = await probeShape(null, sevenDayUsage, planFailed)
+    expect(weekly.lines.find((line) => line.label === "Weekly Pool")).toEqual({
+      type: "progress",
+      label: "Weekly Pool",
+      used: 40,
+      limit: 100,
+      format: { kind: "percent" },
+      resetsAt,
+      periodDurationMs: unifiedPeriodMs,
+    })
+    expect(weekly.lines.some((line) => line.label === "Total usage")).toBe(false)
+
+    const { result: monthly } = await probeShape(null, legacyUsage(), planFailed)
+    expect(monthly.lines).toEqual(legacyLines())
+    expect(monthly.lines.some((line) => line.label === "Weekly Pool")).toBe(false)
+  })
+
+  it("uses prepaid spentThisMonthCents for additional usage and requests prepaid billing once", async () => {
+    const { ctx, result } = await probeShape({
+      isMerged: true,
+      planInfo: { planName: "Ultra", includedUsagePeriod: "INCLUDED_USAGE_PERIOD_WEEKLY" },
+    }, {
+      enabled: true,
+      billingCycleStart: String(unifiedStartMs),
+      billingCycleEnd: String(cycleEndMs),
+      planUsage: { totalPercentUsed: 40 },
+    }, (url) => {
+      if (url.includes("GetUserPrepaidBilling")) {
+        return { status: 200, bodyText: JSON.stringify({ spentThisMonthCents: "350" }) }
+      }
+      if (url.includes("GetHardLimit")) {
+        return { status: 200, bodyText: JSON.stringify({ hardLimit: 100 }) }
+      }
+      return null
+    })
+
+    expect(result.lines.find((line) => line.label === "Additional Usage")).toEqual({
+      type: "progress",
+      label: "Additional Usage",
+      used: 3.5,
+      limit: 100,
+      format: { kind: "dollars" },
+    })
+    const prepaidCalls = ctx.host.http.request.mock.calls.filter((call) => (
+      String(call[0].url).includes("GetUserPrepaidBilling")
+    ))
+    expect(prepaidCalls).toHaveLength(1)
   })
 })

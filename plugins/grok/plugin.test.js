@@ -365,6 +365,22 @@ describe("grok plugin", () => {
     expect(billing.headers.Authorization).toBe("Bearer issuer-token")
   })
 
+  it("does not use a cursor-prefixed entry when its issuer is xAI", async () => {
+    const ctx = makeCtx()
+    ctx.host.fs.writeText(AUTH_PATH, JSON.stringify({
+      "cursor::session": {
+        key: "conflict-token",
+        oidc_issuer: "https://auth.x.ai",
+        expires_at: "2026-06-01T00:00:00Z",
+      },
+    }))
+    mockGrokApi(ctx)
+
+    const plugin = await loadPlugin()
+    expect(() => plugin.probe(ctx)).toThrow("Grok auth invalid. Run `grok login` again.")
+    expect(ctx.host.http.request).not.toHaveBeenCalled()
+  })
+
   it("uses the xAI entry named by OPENUSAGE_GROK_AUTH_ENTRY", async () => {
     const ctx = makeCtx()
     ctx.host.env.get.mockImplementation((name) => (

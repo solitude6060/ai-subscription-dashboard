@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { createRequestHandler } from "../src/index";
@@ -885,5 +885,65 @@ describe("WebUI API", () => {
     expect(response.status).toBe(400);
     const body = await response.json();
     expect(body.error.message).toContain("home path already exists");
+  });
+
+  test("rejects a cursor home that is a symlink to an existing cursor home and keeps string comparison for other providers", async () => {
+    const root = mkdtempSync(join(tmpdir(), "openusage-account-homes-"));
+    const cursorReal = join(root, "cursor-real");
+    const cursorLink = join(root, "cursor-link");
+    const codexReal = join(root, "codex-real");
+    const codexLink = join(root, "codex-link");
+    mkdirSync(cursorReal);
+    mkdirSync(codexReal);
+    symlinkSync(cursorReal, cursorLink);
+    symlinkSync(codexReal, codexLink);
+    try {
+      await storage.upsertProviderAccount({
+        id: "cursor:real",
+        providerId: "cursor",
+        label: "Cursor · Real",
+        homePath: cursorReal,
+        enabled: true,
+        sortOrder: 0,
+      });
+
+      const cursorResponse = await handleRequest(new Request("http://127.0.0.1:6736/api/provider-accounts", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          providerId: "cursor",
+          label: "Cursor · Link",
+          homePath: cursorLink,
+        }),
+      }));
+      expect(cursorResponse.status).toBe(400);
+      const cursorBody = await cursorResponse.json();
+      expect(cursorBody.error.message).toBe(
+        "An account with this home path already exists for this provider",
+      );
+
+      await storage.upsertProviderAccount({
+        id: "codex:real",
+        providerId: "codex",
+        label: "Codex · Real",
+        homePath: codexReal,
+        enabled: true,
+        sortOrder: 0,
+      });
+      const codexResponse = await handleRequest(new Request("http://127.0.0.1:6736/api/provider-accounts", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          providerId: "codex",
+          label: "Codex · Link",
+          homePath: codexLink,
+        }),
+      }));
+      expect(codexResponse.status).toBe(201);
+      const codexBody = await codexResponse.json();
+      expect(codexBody.account.homePath).toBe(codexLink);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
