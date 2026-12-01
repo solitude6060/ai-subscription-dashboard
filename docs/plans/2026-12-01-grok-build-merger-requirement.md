@@ -146,3 +146,16 @@ Fixtures contain field shapes only: no tokens, emails or user ids.
 6. Does the Grok credits endpoint change for 2.x sign-ins, or does it keep the same `cli-chat-proxy` host and the `X-XAI-Token-Auth` header?
 
 Related tracker items: Cursor team pools and on-demand spend (2026-10-11 open items); Grok tokens-per-percent (2026-10-11); deferred Cursor Extra Usage port (2026-10-19).
+
+## Observed Locally (2026-12-01, Linux, isolated HOME trial)
+
+Commands were run with Cursor CLI 2026.11.22 and 2026.12.01 and Grok CLI 1.0.96. File and key names only were inspected.
+
+- `agent update --help` states that `--channel grok` switches `agent`, `grok`, `cursor-agent` and `cursor agent` to the Grok CLI, and that `--channel cursor` switches back.
+- `cursor-agent update --channel grok` installed Grok CLI 2.0.6 as `$GROK_HOME/bin/agent-host` (default `~/.grok`) and pointed `~/.local/bin/{agent,cursor-agent,grok}` at it. `--version` printed `grok 2.0.6 (<hash>, public 1.0.97) [unified]`.
+- The switch is recorded in `<Cursor config dir>/grok-switch.json` (`schema: 1`, `state: "active"`, `grokHost.version`, `grokHost.binaryPath`).
+- The 2.x binary honors `GROK_HOME`. It did not reuse the Cursor CLI sign-in in `cursor/auth.json`: `whoami` reported `Not logged in` until a new sign-in is made in that `GROK_HOME`. The file and key names written by a Cursor-account sign-in are not observed yet.
+- `cursor-agent update --channel cursor` restored the Cursor CLI links, and a later plain `agent update` stayed on the Cursor CLI (2026.12.01).
+- Grok CLI 1.x stays on 1.x with `channel = "stable"` and `build = "legacy"` under `[cli]` in `~/.grok/config.toml`.
+
+Consequence for item 3: one machine can hold a legacy Grok CLI sign-in in `~/.grok` and a unified CLI sign-in in a second `GROK_HOME`. The Grok provider therefore needs more than one home, which makes Grok a multi-account provider.
