@@ -67,7 +67,7 @@ Returns the current weekly pool, reset window, and pay-as-you-go cap. This is th
 }
 ```
 
-Zero values may be omitted. A missing `creditUsagePercent` means 0%. A missing `onDemandCap`, or `onDemandCap` as `{}`, means pay-as-you-go is disabled.
+Zero values may be omitted. A missing `creditUsagePercent` does not fail the refresh: the Weekly line is omitted and the other lines stay. A present value, including 0, still draws the Weekly line. A missing `onDemandCap`, or `onDemandCap` as `{}`, means pay-as-you-go is disabled.
 
 Used fields:
 
@@ -77,6 +77,18 @@ Used fields:
 - `onDemandCap.val` — pay-as-you-go cap; omitted, `{}`, or `0` means disabled
 
 Accounts that still report a non-weekly period have no Weekly line. Pay as you go and the plan name still appear.
+
+## Unified plan
+
+The credits response is unified only when `config.productUsage` contains an entry whose `product` is `GrokBot`. `topUpMethod`, `prepaidBalance`, and `isUnifiedBillingUser` are not markers. A measured non-unified account can carry all three, with products `GrokBuild` and `GrokChat`, and still shows the Weekly line with no unified badge.
+
+A unified response adds a badge, label `Billing`, text `Unified Plan`.
+
+This unified branch was built from third-party field shapes in `stealth-factory/opscope` revision `0de2030c2a037933784c4323d10c5b40d5ab4b39`. It has not been checked against a unified account.
+
+## Shared pool
+
+On a Grok refresh, the stored snapshot is adjusted when three things are true: the snapshot has the `Billing` / `Unified Plan` badge, it has a Weekly progress line, and some Cursor snapshot (`cursor` or `cursor:<account>`) has a `Weekly Pool` progress line whose `resetsAt` and `periodDurationMs` equal that Weekly line to the millisecond (`resetsAt` is compared with `Date.parse`). The Weekly progress line is then replaced by the text line `Shared pool, shown on Grok Build (Cursor account)`. Quota history, Allowance, and the summary count that pool on the Cursor card only. If the badge is missing, the Cursor card only has Total usage, or the windows differ by even 1 ms, both cards stay as they were. Cursor additional usage is the text `No limit` when `hardLimit` is greater than or equal to 2147483647. That number is never formatted as money.
 
 ### GET /settings
 
@@ -96,7 +108,8 @@ These spend tiles are available in the WebUI. The Tauri desktop app shows the we
 
 | Line | Description |
 |------|-------------|
-| Weekly | Percent of the shared weekly pool used |
+| Weekly | Percent of the shared weekly pool used. Omitted when `creditUsagePercent` is missing. Replaced by a text pointer when the window matches Cursor's Weekly Pool (see Shared pool). |
+| Billing | Badge `Unified Plan` when `productUsage` contains `GrokBot` |
 | Today / Yesterday / Last 30 Days | WebUI session tokens and recorded cost; tokens only when no costs are recorded |
 | Pay as you go | Disabled, or the configured pay-as-you-go cap |
 

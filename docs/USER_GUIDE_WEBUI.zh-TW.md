@@ -239,7 +239,7 @@ Allowance 頁最上方是 This Billing Month 表，回答「這個訂閱月用�
   - 當月的 API Dollars 下方另列 Projected：到目前為止的金額除以已過的時間，再乘以整個月的長度。這個月不滿一天、目前週期的額度表中途下降、最近四個週期有一個比原本的重設時間早超過一小時結束，或 Token 資料開頭晚於月初時，標 Unreliable
   - 與另一個帳號共用 session 的 Codex 帳號沒有這張表
 - This Month 用這台電腦的本地日曆
-- 每個帳號用至少一天的額度窗口。有 Weekly 就用 Weekly；Cursor 用 Total usage。Codex 以前存成 7 天 Session 的讀數，會和較新的 Weekly 讀數放在同一個系列。幾小時後就重設的 Session 不算。沒有 Weekly 時，重設時間超過一天、期間不是剛好 7 天的 Session，仍可用來算
+- 每個帳號用至少一天的額度窗口。有 Weekly 就用 Weekly；Cursor 的統一方案用 Weekly Pool，否則用 Total usage。Codex 以前存成 7 天 Session 的讀數，會和較新的 Weekly 讀數放在同一個系列。幾小時後就重設的 Session 不算。沒有 Weekly 時，重設時間超過一天、期間不是剛好 7 天的 Session，仍可用來算
 - 區間裡額度重設時，重設前後各算一次，方便比較配額有沒有變小。新週期提早開始時，舊週期算到新週期開始為止
 - 沒有兩筆額度觀測時，不換算。有兩筆以上時，起訖放在額度值已知、而且沒有單日合計橫跨的時間。一個時間點前後最近的兩筆讀數相同，就把測量對齊到那個時間點。Claude、Cursor、Grok，以及有 Codex session 事件的日子，時間點是整點；沒有那些事件的日子，時間點是一天的零時。找不到兩個這樣的時間，卡片寫一句說明每日用量無法對齊額度讀數，暫停換算
 - 沒有每小時用量的日子，單日合計不拆成日內的幾小時。token 與 API Cost 只加總完整落在對齊後區間裡的紀錄
@@ -254,7 +254,7 @@ Allowance 頁最上方是 This Billing Month 表，回答「這個訂閱月用�
 - 每次百分比變動都會保留，包含不到 1 個百分點的變動。下次正常啟動時，也會從已存的快照補回舊版省略的變動，保留既有紀錄
 - 兩個 Codex 家目錄共用同一份 session 時，Tokens 的每日用量記在真實目錄那個帳號。Allowance 在連結的帳號有自己的 session 事件時仍會換算；沒有事件時不換算
 - 官方有給絕對上限時會標成 Stated Cap。Cursor 的美元上限標成 Included Dollar Limit
-- Cursor 的 Total usage 百分比來自 `planUsage.totalPercentUsed`，是合併 pool（用量池）的讀數。Auto usage 是 Cursor 自家模型（包含 Grok 與 Composer）的 pool，API usage 是其他模型的 pool。Included Spend 顯示方案內含的美元花費與上限（$已用金額 of $上限），分子是方案內含金額，不含 bonus。Cursor 官方網站會把這筆內含金額除以上限，顯示為內含用量百分比。畫面上的三個 pool 百分比和官網的內含花費百分比是不同分母的讀數。Allowance 仍用 Total usage 的百分比來換算 token 與 API 金額。Allowance 頁把這個美元上限標成 Included Dollar Limit，並註明：Cursor 有回報合併 pool 百分比時，這個百分比的分母和美元上限不同；Team 方案，以及沒有回報這個百分比的方案，用的是已用金額除以這個上限
+- Cursor 的 Total usage 百分比來自 `planUsage.totalPercentUsed`，是合併 pool（用量池）的讀數。Auto usage 是 Cursor 自家模型（包含 Grok 與 Composer）的 pool，API usage 是其他模型的 pool。Included Spend 顯示方案內含的美元花費與上限（$已用金額 of $上限），分子是方案內含金額，不含 bonus。Cursor 官方網站會把這筆內含金額除以上限，顯示為內含用量百分比。畫面上的三個 pool 百分比和官網的內含花費百分比是不同分母的讀數。Allowance 仍用 Total usage 的百分比來換算 token 與 API 金額。統一方案改看 Weekly Pool，舊的 Total usage 紀錄留在原來的鍵，不併進新的週期。Allowance 頁把這個美元上限標成 Included Dollar Limit，並註明：Cursor 有回報合併 pool 百分比時，這個百分比的分母和美元上限不同；Team 方案，以及沒有回報這個百分比的方案，用的是已用金額除以這個上限
 - 同一段用量若有記下 API 價格，會用同一個百分比把這段費用換算成整包的 API 費用，標成 API Value。這段實際費用標成 API Cost。少了價格的紀錄不估金額
 - Codex 優先保留 ccusage 提供的模型費用，包含明確的 0。整天總額若只剩一個模型尚未定價，可將可確認的餘額歸給該模型；其餘已知模型才依 OpenAI 標準短上下文單價估價。多個未知模型無法拆分時，保持未知。單日合計看不出哪些請求用了長上下文或 Fast mode
 - Cursor 的非數字費用保持未知，明確數字 0 則保留。API Value 為 0 時仍會顯示

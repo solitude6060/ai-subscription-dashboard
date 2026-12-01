@@ -138,9 +138,9 @@ OpenUsage lives in your menu bar and shows you how much of your AI coding subscr
 - [**Claude**](docs/providers/claude.md) / session, weekly, extra usage, dollar credits, rate limit resets, live profile plan, local token usage (ccusage and Pi sessions in WebUI)
 - [**Codex**](docs/providers/codex.md) / session, weekly, reviews, credits, reset-credit expiry, Pi session usage in WebUI
 - [**Copilot**](docs/providers/copilot.md) / premium, chat, completions
-- [**Grok Build (Cursor account)**](docs/providers/cursor.md) / credits, total usage, auto usage, API usage, on-demand, CLI auth
+- [**Grok Build (Cursor account)**](docs/providers/cursor.md) / credits, total usage, auto usage, API usage, on-demand, unified weekly pool, CLI auth
 - [**Factory / Droid**](docs/providers/factory.md) / standard, premium tokens
-- [**Grok (xAI account)**](docs/providers/grok.md) / weekly pool, plan, pay-as-you-go cap, local spend, Tokens-page session transcripts
+- [**Grok (xAI account)**](docs/providers/grok.md) / weekly pool, unified-plan badge, shared pool with the Cursor card, plan, pay-as-you-go cap, local spend, Tokens-page session transcripts
 - [**JetBrains AI Assistant**](docs/providers/jetbrains-ai-assistant.md) / quota, remaining
 - [**Kiro**](docs/providers/kiro.md) / credits, bonus credits, overages
 - [**Kimi Code**](docs/providers/kimi.md) / session, weekly

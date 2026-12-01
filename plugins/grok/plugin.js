@@ -326,25 +326,43 @@
       failChanged(ctx, "invalid currentPeriod dates")
     }
 
-    let usedPercent
+    const unified = hasGrokBotProduct(config)
+    let usedPercent = null
+    let hasUsagePercent = false
     if ("creditUsagePercent" in config) {
       usedPercent = readFiniteNumber(config.creditUsagePercent)
       if (usedPercent === null) {
         failChanged(ctx, "invalid creditUsagePercent")
       }
-    } else {
+      hasUsagePercent = true
+    } else if (!unified) {
+      // proto3 omits a zero value, so an account on its own plan has used 0%.
+      // A unified answer omits the field altogether, so its usage is unknown.
       usedPercent = 0
+      hasUsagePercent = true
     }
 
     const onDemandCapUnits = readOnDemandCap(ctx, config)
 
     return {
       periodType,
-      usedPercent: clampPercent(usedPercent),
+      hasUsagePercent,
+      usedPercent: hasUsagePercent ? clampPercent(usedPercent) : null,
       resetsAt,
       periodDurationMs: Math.round(endMs - startMs),
       onDemandCapUnits,
+      unified,
     }
+  }
+
+  function hasGrokBotProduct(config) {
+    const products = config && config.productUsage
+    if (!Array.isArray(products)) return false
+    for (let i = 0; i < products.length; i++) {
+      const entry = products[i]
+      if (entry && typeof entry === "object" && entry.product === "GrokBot") return true
+    }
+    return false
   }
 
   function fetchPlanName(ctx, token) {
@@ -381,7 +399,7 @@
     })
     const credits = parseCreditsConfig(ctx, parseBilling(ctx, billingResp))
     const lines = []
-    if (credits.periodType === WEEKLY_PERIOD_TYPE) {
+    if (credits.periodType === WEEKLY_PERIOD_TYPE && credits.hasUsagePercent) {
       lines.push(ctx.line.progress({
         label: "Weekly",
         used: credits.usedPercent,
@@ -396,6 +414,12 @@
       text: credits.onDemandCapUnits > 0 ? String(credits.onDemandCapUnits) + " cap" : "Disabled",
       color: credits.onDemandCapUnits > 0 ? "#22c55e" : "#a3a3a3",
     }))
+    if (credits.unified) {
+      lines.push(ctx.line.badge({
+        label: "Billing",
+        text: "Unified Plan",
+      }))
+    }
 
     return { plan: fetchPlanName(ctx, auth.token), lines }
   }

@@ -26,6 +26,7 @@ const ACCOUNT_LABELS = new Set([
   "usage",
   "credits",
   "total-usage",
+  "weekly-pool",
   "auto-usage",
   "api-usage",
   "on-demand",

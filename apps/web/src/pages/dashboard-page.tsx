@@ -33,12 +33,15 @@ const SUMMARY_PROGRESS_LABELS = new Set([
   "Claude Weekly",
   "Credits",
   "Total usage",
+  "Weekly Pool",
+  "Prepaid Credit",
+  "Additional Usage",
   "Auto usage",
   "API usage",
   "Requests",
 ]);
-const SUMMARY_TEXT_LABELS = new Set(["Today", "Included Spend"]);
-const SUMMARY_BADGE_LABELS = new Set(["Status", "Account"]);
+const SUMMARY_TEXT_LABELS = new Set(["Today", "Included Spend", "Additional Usage", "Weekly"]);
+const SUMMARY_BADGE_LABELS = new Set(["Status", "Account", "Billing"]);
 
 type DashboardLine = Record<string, unknown>;
 type ProviderData = {

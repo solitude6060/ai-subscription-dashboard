@@ -178,6 +178,7 @@ export function chooseWindows(observations: AllowanceObservation[]): ChosenWindo
   const chosen: ChosenWindow[] = [];
   for (const candidates of byProvider.values()) {
     const window = candidates.find((item) => item.windowKey === "weekly")
+      ?? candidates.find((item) => item.windowKey === "cursor:weekly-pool")
       ?? candidates.find((item) => item.windowKey === "cursor:total-usage")
       ?? candidates.slice().sort((left, right) => right.periodMs - left.periodMs)[0];
     if (!window) continue;

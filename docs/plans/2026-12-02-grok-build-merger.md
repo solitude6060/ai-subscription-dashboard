@@ -102,7 +102,7 @@ Grok plugin:
 
 4. Unified marker: a `productUsage` entry with `product === "GrokBot"`. `topUpMethod` and
    `isUnifiedBillingUser` are not markers. A missing `creditUsagePercent` with a valid weekly period
-   must not crash; the plugin then emits no Weekly line.
+   must not crash. On a unified answer the plugin then emits no Weekly line; on an account on its own plan a missing value stays 0% (proto3 omits zero values).
 
 Server (the dashboard view, the summary and Allowance):
 

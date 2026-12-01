@@ -12,6 +12,9 @@
   const PLAN_URL = BASE_URL + "/aiserver.v1.DashboardService/GetPlanInfo"
   const REFRESH_URL = BASE_URL + "/oauth/token"
   const CREDITS_URL = BASE_URL + "/aiserver.v1.DashboardService/GetCreditGrantsBalance"
+  const PREPAID_URL = BASE_URL + "/aiserver.v1.DashboardService/GetUserPrepaidBilling"
+  const HARD_LIMIT_URL = BASE_URL + "/aiserver.v1.DashboardService/GetHardLimit"
+  const HARD_LIMIT_UNLIMITED = 2147483647
   const REST_USAGE_URL = "https://cursor.com/api/usage"
   const STRIPE_URL = "https://cursor.com/api/auth/stripe"
   const EVENTS_URL = "https://cursor.com/api/dashboard/get-filtered-usage-events"
@@ -976,10 +979,110 @@
     }
   }
 
-  function formatCursorPlan(ctx, planName, includedUsagePeriod) {
+  function readCursorPlanShape(plan) {
+    var isMergedPresent = !!(plan && Object.prototype.hasOwnProperty.call(plan, "isMerged"))
+    var periodPresent = !!(
+      plan &&
+      plan.planInfo &&
+      Object.prototype.hasOwnProperty.call(plan.planInfo, "includedUsagePeriod")
+    )
+    return {
+      isMergedPresent: isMergedPresent,
+      isMergedValue: isMergedPresent ? plan.isMerged : undefined,
+      periodPresent: periodPresent,
+      periodValue: periodPresent ? plan.planInfo.includedUsagePeriod : undefined,
+    }
+  }
+
+  function classifyCursorPlan(shape) {
+    var period = typeof shape.periodValue === "string" ? shape.periodValue : ""
+    if (shape.isMergedValue === true || period.endsWith("WEEKLY")) return "unified"
+    if (period.endsWith("MONTHLY") || (!shape.isMergedPresent && !shape.periodPresent)) return "legacy"
+    return "unknown"
+  }
+
+  function cursorPlanFieldRepr(present, value) {
+    if (!present) return "absent"
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      return String(value)
+    }
+    return typeof value
+  }
+
+  function logUnknownCursorPlan(ctx, shape) {
+    ctx.host.log.warn(
+      "unrecognised cursor plan shape: isMerged=" +
+      cursorPlanFieldRepr(shape.isMergedPresent, shape.isMergedValue) +
+      " includedUsagePeriod=" +
+      cursorPlanFieldRepr(shape.periodPresent, shape.periodValue)
+    )
+  }
+
+  function readOptionalConnect(ctx, url, token, label) {
+    try {
+      var resp = connectPost(ctx, url, token)
+      if (!resp || resp.status < 200 || resp.status >= 300) {
+        ctx.host.log.warn(label + " returned status=" + (resp ? resp.status : "none"))
+        return null
+      }
+      var data = ctx.util.tryParseJson(resp.bodyText)
+      if (!data || typeof data !== "object" || Array.isArray(data)) {
+        ctx.host.log.warn(label + " response invalid")
+        return null
+      }
+      return data
+    } catch (e) {
+      ctx.host.log.warn(label + " fetch failed: " + String(e))
+      return null
+    }
+  }
+
+  function appendPrepaidCredit(ctx, lines, prepaid) {
+    if (!prepaid) return
+    var funded = Number(prepaid.fundedCents)
+    if (!Number.isFinite(funded) || funded <= 0) return
+    var available = prepaid.availableCents == null ? 0 : Number(prepaid.availableCents)
+    if (!Number.isFinite(available)) return
+    lines.push(ctx.line.progress({
+      label: "Prepaid Credit",
+      used: ctx.fmt.dollars(funded - available),
+      limit: ctx.fmt.dollars(funded),
+      format: { kind: "dollars" },
+    }))
+  }
+
+  function appendAdditionalUsage(ctx, lines, usage, hard) {
+    if (!hard) return
+    if (hard.noUsageBasedAllowed === true) {
+      lines.push(ctx.line.text({ label: "Additional Usage", value: "Off" }))
+      return
+    }
+    if (hard.hardLimit == null || hard.hardLimit === "") return
+    var limit = Number(hard.hardLimit)
+    if (!Number.isFinite(limit)) return
+    if (limit >= HARD_LIMIT_UNLIMITED) {
+      lines.push(ctx.line.text({ label: "Additional Usage", value: "No limit" }))
+      return
+    }
+    if (!(limit > 0)) return
+    var usedCents = 0
+    var su = usage && usage.spendLimitUsage
+    if (su && typeof su.individualUsed === "number" && Number.isFinite(su.individualUsed)) {
+      usedCents = su.individualUsed
+    }
+    lines.push(ctx.line.progress({
+      label: "Additional Usage",
+      used: ctx.fmt.dollars(usedCents),
+      limit: limit,
+      format: { kind: "dollars" },
+    }))
+  }
+
+  function formatCursorPlan(ctx, planName, includedUsagePeriod, billingKind) {
     if (!planName) return null
     var planLabel = ctx.fmt.planLabel(planName)
     if (!planLabel) return null
+    if (billingKind === "unified") return planLabel + " · Weekly"
     if (includedUsagePeriod === "INCLUDED_USAGE_PERIOD_MONTHLY") {
       return planLabel + " · Monthly"
     }
@@ -1156,10 +1259,12 @@
     let planName = ""
     let includedUsagePeriod = ""
     let planInfoUnavailable = false
+    let planBody = null
     try {
       const planResp = connectPost(ctx, PLAN_URL, accessToken)
       if (planResp.status >= 200 && planResp.status < 300) {
         const plan = ctx.util.tryParseJson(planResp.bodyText)
+        planBody = plan
         if (plan && plan.planInfo) {
           if (plan.planInfo.planName) {
             planName = plan.planInfo.planName
@@ -1176,6 +1281,10 @@
       planInfoUnavailable = true
       ctx.host.log.warn("plan info fetch failed: " + String(e))
     }
+
+    const planShape = readCursorPlanShape(planBody)
+    const billingKind = classifyCursorPlan(planShape)
+    if (billingKind === "unknown") logUnknownCursorPlan(ctx, planShape)
 
     const normalizedPlanName = typeof planName === "string"
       ? planName.toLowerCase()
@@ -1196,7 +1305,7 @@
       normalizedPlanName === "enterprise" ||
       normalizedPlanName === "team"
     )
-    if (needsRequestBasedFallback) {
+    if (billingKind !== "unified" && needsRequestBasedFallback) {
       if (normalizedPlanName === "enterprise") {
         ctx.host.log.info("detected enterprise account, using REST usage API")
         return buildEnterpriseResult(ctx, accessToken, planName, includedUsagePeriod)
@@ -1210,12 +1319,12 @@
       !hasTotalUsagePercent &&
       !normalizedPlanName &&
       planInfoUnavailable
-    if (needsFallbackWithoutPlanInfo) {
+    if (billingKind !== "unified" && needsFallbackWithoutPlanInfo) {
       ctx.host.log.info("plan info unavailable with missing planUsage, attempting REST usage API fallback")
       return buildUnknownRequestBasedResult(ctx, accessToken, planName, includedUsagePeriod)
     }
 
-    if (usage.enabled !== false && planUsageLimitMissing && !hasTotalUsagePercent) {
+    if (billingKind !== "unified" && usage.enabled !== false && planUsageLimitMissing && !hasTotalUsagePercent) {
       ctx.host.log.warn("planUsage.limit missing, attempting REST usage API fallback")
       try {
         return buildUnknownRequestBasedResult(ctx, accessToken, planName, includedUsagePeriod)
@@ -1241,7 +1350,7 @@
 
     const stripeBalanceCents = fetchStripeBalance(ctx, accessToken) || 0
 
-    const plan = formatCursorPlan(ctx, planName, includedUsagePeriod)
+    const plan = formatCursorPlan(ctx, planName, includedUsagePeriod, billingKind)
 
     const lines = []
     const pu = usage.planUsage
@@ -1296,7 +1405,21 @@
       (su && typeof su.pooledLimit === "number" && su.pooledLimit > 0)
     )
 
-    if (isTeamAccount) {
+    if (billingKind === "unified") {
+      if (!hasTotalUsagePercent) {
+        throw "Total usage limit missing from API response."
+      }
+      lines.push(ctx.line.progress({
+        label: "Weekly Pool",
+        used: pu.totalPercentUsed,
+        limit: 100,
+        format: { kind: "percent" },
+        resetsAt: ctx.util.toIso(usage.billingCycleEnd),
+        periodDurationMs: billingPeriodMs,
+      }))
+      appendPrepaidCredit(ctx, lines, readOptionalConnect(ctx, PREPAID_URL, accessToken, "prepaid billing"))
+      appendAdditionalUsage(ctx, lines, usage, readOptionalConnect(ctx, HARD_LIMIT_URL, accessToken, "hard limit"))
+    } else if (isTeamAccount) {
       if (!hasPlanUsageLimit) {
         ctx.host.log.warn("team-inferred account missing planUsage.limit, attempting REST usage API fallback")
         return buildUnknownRequestBasedResult(ctx, accessToken, planName, includedUsagePeriod)
@@ -1343,7 +1466,7 @@
       }
     }
 
-    if (typeof pu.autoPercentUsed === "number" && Number.isFinite(pu.autoPercentUsed)) {
+    if (billingKind !== "unified" && typeof pu.autoPercentUsed === "number" && Number.isFinite(pu.autoPercentUsed)) {
       lines.push(ctx.line.progress({
         label: "Auto usage",
         used: pu.autoPercentUsed,
@@ -1354,7 +1477,7 @@
       }))
     }
 
-    if (typeof pu.apiPercentUsed === "number" && Number.isFinite(pu.apiPercentUsed)) {
+    if (billingKind !== "unified" && typeof pu.apiPercentUsed === "number" && Number.isFinite(pu.apiPercentUsed)) {
       lines.push(ctx.line.progress({
         label: "API usage",
         used: pu.apiPercentUsed,

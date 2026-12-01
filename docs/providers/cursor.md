@@ -35,6 +35,25 @@ Cursor was renamed Grok Build on 2026-11-30. The card named `Grok Build (Cursor 
 
 **Enterprise flow** remains request-based via the REST `/api/usage` endpoint -- unchanged.
 
+## Unified plan
+
+Each refresh is classified from `GetPlanInfo`:
+
+- **Unified** when the top-level field `isMerged` is `true`, or `planInfo.includedUsagePeriod` ends with `WEEKLY`.
+- **Legacy** when `includedUsagePeriod` ends with `MONTHLY`, or both `isMerged` and `includedUsagePeriod` are absent. A legacy monthly plan label is `<plan> · Monthly`. The lines stay the ones in the table above.
+- **Unknown** for any other shape, including an unrecognised `includedUsagePeriod`. The lines stay the same as today. One warning is written per refresh and names the two field values. It does not include tokens or account ids.
+
+The unified branch was built from third-party field shapes in `stealth-factory/opscope` revision `0de2030c2a037933784c4323d10c5b40d5ab4b39`. It has not been checked against a unified account.
+
+On a unified account the plan label is `<plan> · Weekly`. One progress line, `Weekly Pool`, replaces Total usage, Auto usage, API usage, and Included Spend. Its window key is `cursor:weekly-pool`, kept separate from legacy `cursor:total-usage` history. Allowance and the quota view prefer a Weekly window, then `cursor:weekly-pool`, then `cursor:total-usage`, then the longest window. Its used value is `planUsage.totalPercentUsed`, its limit is 100, and its reset and period use `billingCycleEnd` and `billingCycleEnd - billingCycleStart` with the same conversion as Total usage. On-demand is unchanged.
+
+`GetUserPrepaidBilling` and `GetHardLimit` run only for a unified account. Both send `{}`.
+
+- `Prepaid Credit` is shown when `fundedCents` is greater than 0. The dollar limit is `fundedCents / 100`. The dollar used value is `(fundedCents - availableCents) / 100`, and a missing `availableCents` counts as 0. A failed call logs a warning and omits the line.
+- `Additional Usage` is `Off` when `noUsageBasedAllowed` is `true`. It is the text `No limit` when `hardLimit` is greater than or equal to `2147483647`. That sentinel is never formatted as money. When `hardLimit` is greater than 0 and below the sentinel, the line is a dollar progress bar: the limit is `hardLimit` in dollars, the used value is `spendLimitUsage.individualUsed / 100` (those cents, or 0), and it has no reset. Any other value omits the line. A failed call logs a warning and omits the line.
+
+When the Grok (xAI account) card has the `Billing` / `Unified Plan` badge and its Weekly progress line has the same `resetsAt` and `periodDurationMs`, to the millisecond, as this `Weekly Pool` line, the Grok Weekly meter is stored as text that points at this card. Allowance and the summary then count the pool once, on this card. A mismatch leaves both cards unchanged.
+
 **Team detection**: an account is treated as "team" when `planName` is `"Team"`, or `spendLimitUsage.limitType` is `"team"`, or `spendLimitUsage.pooledLimit` is greater than `0`. Team accounts display Total usage in dollars; individual accounts display it as a percentage. When `planUsage.limit` is present, that dollar limit is stored with the quota observation. The Allowance page shows a Cursor dollar limit as Included Dollar Limit next to the token estimate, and notes that Cursor's combined pool percent has a different denominator from that dollar limit, while Team plans and plans without that percent use spend divided by the limit. Event prices (`chargedCents`, otherwise `tokenUsage.totalCents`) are stored on the daily token rows. The same events are also grouped by UTC hour into a separate `token_hourly` table that only the Allowance page reads, so its measured span can start and end at hour boundaries. Allowance scales that recorded API price by the Total usage percent and shows it as API Value.
 
 ## What The Percent Means
