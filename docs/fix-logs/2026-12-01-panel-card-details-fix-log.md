@@ -67,3 +67,9 @@ without another review round (one remediation re-review per target).
 
 Test commit `bcbfc77`; the guide wording lands with this fix log entry (69 tests pass). The panel code
 is unchanged since the r4 build.
+
+## Owner check
+
+2026-12-01, build `~/Applications/aisubdash-carddetails-r4` (panel code of `7941d04`, unchanged
+since): the owner opened the panel on their Mac and reported that the **Details** control expands
+and the expected rows appear (P1).
