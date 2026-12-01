@@ -143,3 +143,18 @@ Server (the dashboard view, the summary and Allowance):
 - Gates: `bun run build`, `bun run test --run`, `bun run test:webui`; triple review of the PR head
   (lane 2 substitution recorded if AGY is still out of quota). Merge and redeploy need owner
   approval.
+
+## Verification On Real Accounts (2026-12-02 01:22 +0800)
+
+Script `../openusage_webui-artifacts/2026-12-02-grok-build-merger/smoke/smoke.sh`: a temporary server on
+127.0.0.1:6740 with a `sqlite3` backup copy of the live database (integrity `ok`), refreshing only the
+named providers, stopped by PID.
+
+- Round `real` (real HOME): `cursor` refresh ok, plan `Ultra · Monthly`, lines Total usage, Included
+  Spend, Auto usage and API usage as before, classified legacy. `grok` refresh ok, `Weekly` 12% kept,
+  no `Unified Plan` badge although the response carries `topUpMethod`. Card names
+  `Grok Build (Cursor account)` and `Grok (xAI account)`.
+- Round `grokhome` (HOME holding only a link to `~/.grok-cursor`): `cursor` refresh ok with the same
+  lines, so the `cursor::session` source alone serves the card. The SHA-256 of
+  `~/.grok-cursor/auth.json` was unchanged afterwards.
+- The unified branch has no live check (no unified account).
