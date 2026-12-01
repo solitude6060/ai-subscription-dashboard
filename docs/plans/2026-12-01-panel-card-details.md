@@ -93,5 +93,6 @@ Review: `docs/reviews/2026-12-01-panel-card-details-review.md`; fix log:
 
 ## Screenshots
 
-`AGENTS.md` requires before and after screenshots for a visual change. Before: the installed build
-of `main` (`~/Applications/aisubdash-textlines-r3`). After: a build of this branch.
+`AGENTS.md` requires before and after screenshots for a visual change. The owner waived them for
+this pull request on 2026-12-01 and checked the panel on their Mac instead (build
+`~/Applications/aisubdash-carddetails-r4`; fix log, "Owner check").
