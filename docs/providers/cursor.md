@@ -190,9 +190,10 @@ Cost prefers positive `chargedCents`, then positive `tokenUsage.totalCents` (API
 
 OpenUsage reads Cursor auth in this order:
 
-1. **Cursor Desktop SQLite** (preferred)
-2. **Cursor CLI keychain** (fallback)
-3. **Cursor CLI auth file** (Linux fallback)
+1. **Cursor Desktop SQLite**
+2. **Cursor CLI keychain**
+3. **Legacy Cursor CLI auth file**
+4. **Grok Build 2.x home** (read only)
 
 #### 1) Cursor Desktop SQLite (preferred)
 
@@ -230,9 +231,11 @@ OpenUsage reads Cursor CLI tokens from keychain:
 - `cursor-access-token`
 - `cursor-refresh-token`
 
-#### 3) Cursor CLI auth file (Linux fallback)
+#### 3) Legacy Cursor CLI auth file
 
-On Linux the Cursor CLI keeps its sign-in in `~/.config/cursor/auth.json` (`accessToken`, `refreshToken`). OpenUsage reads only the access token from this file. It does not refresh this token or write the file; the CLI renews its own session when you use it. When the token expires, run `agent` once or `agent login` again.
+The file is `$XDG_CONFIG_HOME/cursor/auth.json` when `XDG_CONFIG_HOME` is set, and `~/.config/cursor/auth.json` otherwise. OpenUsage reads only `accessToken`. It does not refresh this token or write the file. The CLI renews its own session when you use it. An access token whose JWT `exp` is already in the past is skipped, and OpenUsage tries the next source.
+
+The macOS legacy CLI uses global keychain services, so only one legacy CLI account is possible there.
 
 To initialize CLI auth:
 
@@ -240,13 +243,27 @@ To initialize CLI auth:
 agent login
 ```
 
+#### 4) Grok Build 2.x home (read only)
+
+After the legacy CLI file, OpenUsage reads a Cursor sign-in from a Grok home `auth.json`. An entry is usable when its key starts with `cursor::`, or its `oidc_issuer` is `https://cursor.com`, and its `key` is a non-empty string that is not expired. That `key` is sent as the bearer token. An `https://auth.x.ai::` entry in the same file is ignored.
+
+Homes are tried in this order, and the first usable entry wins: `OPENUSAGE_CURSOR_GROK_HOME`, `GROK_HOME`, `~/.grok`, then each other `~/.grok*` directory from the home directory, in name order. The same path is not read twice. OpenUsage does not refresh this token and does not write the file. The Grok Build 2.x CLI owns that refresh.
+
 ### Multi-account homes (WebUI)
 
-Settings → Provider Accounts can track more than one Cursor config. Detect lists each `~/.config/Cursor` or macOS Application Support config that has a `state.vscdb` file; it does not check that the file holds a readable sign-in. Each enabled account is probed with `OPENUSAGE_CURSOR_CONFIG_DIR` set to that config root (optional power-user override: `OPENUSAGE_CURSOR_STATE_DB` for a full `state.vscdb` path). When either env is set, the plugin uses that home only and skips the global keychain and CLI auth file fallbacks so accounts do not bleed together. A Settings-managed account always uses its config root: the server removes an ambient `OPENUSAGE_CURSOR_STATE_DB` from that account's environment (`packages/providers/src/account-detect.ts`). A pinned home whose database is encrypted cannot be read.
+Settings → Provider Accounts can track more than one Cursor config. Detect lists each `~/.config/Cursor` or macOS Application Support config that has a `state.vscdb` file; it does not check that the file holds a readable sign-in. It does not list Grok homes as extra Cursor accounts, because the default chain already reads them. A desktop config root is resolved to its real path, and a root whose real path equals one already listed is left out.
+
+A pinned home reads one source only.
+
+- `OPENUSAGE_CURSOR_CONFIG_DIR` or `OPENUSAGE_CURSOR_STATE_DB`: that desktop database only. The keychain, the legacy CLI file, and Grok homes are not read.
+- `OPENUSAGE_CURSOR_GROK_HOME`: that Grok home's `auth.json` only. SQLite, the keychain, the legacy CLI file, and other Grok homes are not read.
+- `OPENUSAGE_CURSOR_CLI_CONFIG_DIR`: `<that directory>/auth.json` only, as a legacy CLI file. SQLite, the keychain, and Grok homes are not read.
+
+For a Settings account, the server chooses the variable from the home (`packages/providers/src/account-detect.ts`). A home with `bin/agent-host`, or an `auth.json` entry whose key starts with `cursor::`, sets `OPENUSAGE_CURSOR_GROK_HOME`. A home whose `auth.json` has a string `accessToken` and no `User/globalStorage/state.vscdb` sets `OPENUSAGE_CURSOR_CLI_CONFIG_DIR`. Any other home sets `OPENUSAGE_CURSOR_CONFIG_DIR`. Each choice removes `OPENUSAGE_CURSOR_CONFIG_DIR`, `OPENUSAGE_CURSOR_CLI_CONFIG_DIR`, `OPENUSAGE_CURSOR_GROK_HOME`, and `OPENUSAGE_CURSOR_STATE_DB`, then sets the one variable for that home. A pinned desktop home whose database is encrypted cannot be read.
 
 ### Token Refresh
 
-Access tokens are short-lived JWTs. The app refreshes before each request if expired, then persists the new access token back to the same source it was loaded from (SQLite or keychain). Tokens from the CLI auth file are never refreshed or written.
+Access tokens are short-lived JWTs. The app refreshes before each request if expired, then persists the new access token back to the same source it was loaded from (SQLite or keychain). Tokens from the legacy CLI auth file and from a Grok home are never refreshed or written.
 
 ```
 POST https://api2.cursor.sh/oauth/token

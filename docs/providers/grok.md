@@ -8,8 +8,8 @@ Tracks Grok Build credit usage from the local Grok CLI login.
 
 - **Protocol:** REST (plain JSON)
 - **Base URL:** `https://cli-chat-proxy.grok.com/v1`
-- **Auth:** cached Grok CLI token from `~/.grok/auth.json`
-- **Refresh:** Grok CLI refresh token from the same file
+- **Auth:** cached Grok CLI token from `$GROK_HOME/auth.json` when `GROK_HOME` is set, otherwise `~/.grok/auth.json`
+- **Refresh:** Grok CLI refresh token from the same file, except a home owned by Grok Build 2.x
 - **Usage:** weekly shared pool percent from the CLI credits response
 - **Local spend tiles (WebUI):** Today / Yesterday / Last 30 Days from Grok CLI session transcripts, using recorded cost
 - **Tokens page:** daily per-model totals from Grok CLI session transcripts under `~/.grok/sessions/**/updates.jsonl`
@@ -28,7 +28,11 @@ grok login
 
 2. Enable the Grok plugin in OpenUsage settings.
 
-OpenUsage reads the same local auth file that the Grok CLI uses. Access tokens are refreshed automatically before expiry when a `refresh_token` is present. If refresh fails, run `grok login` again.
+OpenUsage reads the same local auth file that the Grok CLI uses. `GROK_HOME` selects that home. When `GROK_HOME` is unset, the file is `~/.grok/auth.json`. A refreshed token is written back to the same path that was read.
+
+An entry is used when its key starts with `https://auth.x.ai::`, or its `oidc_issuer` is `https://auth.x.ai`. Other entries, including `cursor::session`, are skipped. When `OPENUSAGE_GROK_AUTH_ENTRY` is set, only the entry with that exact key is eligible. If that key is missing, OpenUsage reports that Grok is not logged in.
+
+A home that contains `bin/agent-host` is owned by Grok Build 2.x. OpenUsage uses the token while it is not expired. It does not call the refresh endpoint and it does not write `auth.json`. When that token is expired, run `grok login` again. A home without `bin/agent-host` still refreshes before expiry when a `refresh_token` is present, and writes the same `auth.json`. If refresh fails, run `grok login` again.
 
 ## Endpoint
 
@@ -40,7 +44,7 @@ Returns the current weekly pool, reset window, and pay-as-you-go cap. This is th
 
 | Header | Required | Value |
 |--------|----------|-------|
-| Authorization | yes | `Bearer <token from ~/.grok/auth.json>` |
+| Authorization | yes | `Bearer <token from $GROK_HOME/auth.json, or ~/.grok/auth.json>` |
 | X-XAI-Token-Auth | yes | `xai-grok-cli` |
 | Accept | yes | `application/json` |
 

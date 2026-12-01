@@ -5,8 +5,6 @@
   ]
   const KEYCHAIN_ACCESS_TOKEN_SERVICE = "cursor-access-token"
   const KEYCHAIN_REFRESH_TOKEN_SERVICE = "cursor-refresh-token"
-  // ponytail: default CLI config dir only; honor XDG_CONFIG_HOME if a second CLI account needs tracking.
-  const CLI_AUTH_FILE = "~/.config/cursor/auth.json"
   // Cursor app 3.31+ encrypts state.vscdb auth values with the OS keyring; the plugin cannot read them.
   const ENCRYPTED_PREFIX = "cursor-safe-storage:"
   const BASE_URL = "https://api2.cursor.sh"
@@ -100,7 +98,9 @@
   function hasPinnedCursorHome(ctx) {
     return !!(
       readEnvText(ctx, "OPENUSAGE_CURSOR_CONFIG_DIR") ||
-      readEnvText(ctx, "OPENUSAGE_CURSOR_STATE_DB")
+      readEnvText(ctx, "OPENUSAGE_CURSOR_STATE_DB") ||
+      readEnvText(ctx, "OPENUSAGE_CURSOR_GROK_HOME") ||
+      readEnvText(ctx, "OPENUSAGE_CURSOR_CLI_CONFIG_DIR")
     )
   }
 
@@ -131,16 +131,33 @@
     return encrypted ? { dbPath: null, accessToken: null, refreshToken: null, encrypted: true } : null
   }
 
+  function cliAuthPath(ctx) {
+    const pinnedDir = readEnvText(ctx, "OPENUSAGE_CURSOR_CLI_CONFIG_DIR")
+    if (pinnedDir) return joinPath(pinnedDir, "auth.json")
+    const xdg = readEnvText(ctx, "XDG_CONFIG_HOME")
+    if (xdg) return joinPath(xdg, "cursor/auth.json")
+    return "~/.config/cursor/auth.json"
+  }
+
+  function currentTimeMs() {
+    return Date.now()
+  }
+
   // Cursor CLI on Linux keeps its session here (macOS uses the keychain services above).
-  // Only the access token is taken: the CLI owns its session file, and refreshing it here
-  // could rotate the session and sign `agent` out.
+  // Only the access token is taken. An expired access token is skipped. The CLI owns
+  // this file, so it is never refreshed or written here.
   function readCliAuth(ctx) {
-    if (!ctx.host.fs.exists(CLI_AUTH_FILE)) return null
+    const path = cliAuthPath(ctx)
+    if (!ctx.host.fs.exists(path)) return null
     try {
-      const parsed = ctx.util.tryParseJson(ctx.host.fs.readText(CLI_AUTH_FILE))
+      const parsed = ctx.util.tryParseJson(ctx.host.fs.readText(path))
       const accessToken = parsed && typeof parsed.accessToken === "string" ? parsed.accessToken.trim() : ""
       if (!accessToken || isEncrypted(accessToken)) {
-        ctx.host.log.warn("cursor cli auth file has no usable access token: " + CLI_AUTH_FILE)
+        ctx.host.log.warn("cursor cli auth file has no usable access token: " + path)
+        return null
+      }
+      if (isAccessTokenExpired(ctx, accessToken)) {
+        ctx.host.log.warn("cursor cli access token expired, skipping " + path)
         return null
       }
       return { accessToken: accessToken, refreshToken: null }
@@ -148,6 +165,75 @@
       ctx.host.log.warn("cursor cli auth read failed: " + String(e))
       return null
     }
+  }
+
+  function pushHome(homes, home) {
+    if (!home) return
+    const normalized = String(home).replace(/\/+$/, "")
+    if (!normalized) return
+    if (homes.indexOf(normalized) !== -1) return
+    homes.push(normalized)
+  }
+
+  function grokHomeCandidates(ctx) {
+    const pinned = readEnvText(ctx, "OPENUSAGE_CURSOR_GROK_HOME")
+    if (pinned) return [String(pinned).replace(/\/+$/, "")]
+    const homes = []
+    pushHome(homes, readEnvText(ctx, "GROK_HOME"))
+    pushHome(homes, "~/.grok")
+    let names = []
+    if (ctx.host.fs && typeof ctx.host.fs.listDir === "function") {
+      try {
+        const listed = ctx.host.fs.listDir("~")
+        if (Array.isArray(listed)) names = listed.slice()
+      } catch (e) {
+        ctx.host.log.warn("grok home list failed: " + String(e))
+      }
+    }
+    names.sort()
+    for (let i = 0; i < names.length; i++) {
+      const name = names[i]
+      if (typeof name !== "string" || name.indexOf(".grok") !== 0) continue
+      pushHome(homes, "~/" + name)
+    }
+    return homes
+  }
+
+  function isCursorGrokEntry(entryKey, entry) {
+    if (String(entryKey).indexOf("cursor::") === 0) return true
+    return !!(entry && entry.oidc_issuer === "https://cursor.com")
+  }
+
+  function readGrokHomeEntry(ctx, home) {
+    const path = joinPath(home, "auth.json")
+    if (!ctx.host.fs.exists(path)) return null
+    try {
+      const parsed = ctx.util.tryParseJson(ctx.host.fs.readText(path))
+      if (!parsed || typeof parsed !== "object") return null
+      const keys = Object.keys(parsed)
+      for (let i = 0; i < keys.length; i++) {
+        const entryKey = keys[i]
+        const entry = parsed[entryKey]
+        if (!entry || typeof entry !== "object") continue
+        if (!isCursorGrokEntry(entryKey, entry)) continue
+        const key = typeof entry.key === "string" ? entry.key.trim() : ""
+        if (!key) continue
+        if (isAccessTokenExpired(ctx, key)) continue
+        return { accessToken: key, refreshToken: null }
+      }
+    } catch (e) {
+      ctx.host.log.warn("grok home auth read failed for " + path + ": " + String(e))
+    }
+    return null
+  }
+
+  function readGrokHomeAuth(ctx) {
+    const homes = grokHomeCandidates(ctx)
+    for (let i = 0; i < homes.length; i++) {
+      const auth = readGrokHomeEntry(ctx, homes[i])
+      if (auth) return auth
+    }
+    return null
   }
 
   function readKeychainValue(ctx, service) {
@@ -179,7 +265,47 @@
     }
   }
 
+  function cliAuthState(auth) {
+    return {
+      accessToken: auth.accessToken,
+      refreshToken: auth.refreshToken,
+      source: "cli",
+      sqliteDbPath: null,
+    }
+  }
+
+  function grokHomeAuthState(auth) {
+    return {
+      accessToken: auth.accessToken,
+      refreshToken: null,
+      source: "grok-home",
+      sqliteDbPath: null,
+    }
+  }
+
+  function noAuthState(encrypted) {
+    return {
+      accessToken: null,
+      refreshToken: null,
+      source: null,
+      sqliteDbPath: null,
+      encrypted: !!encrypted,
+    }
+  }
+
   function loadAuthState(ctx) {
+    if (readEnvText(ctx, "OPENUSAGE_CURSOR_GROK_HOME")) {
+      const grokAuth = readGrokHomeAuth(ctx)
+      if (grokAuth) return grokHomeAuthState(grokAuth)
+      return noAuthState(false)
+    }
+
+    if (readEnvText(ctx, "OPENUSAGE_CURSOR_CLI_CONFIG_DIR")) {
+      const cliAuth = readCliAuth(ctx)
+      if (cliAuth) return cliAuthState(cliAuth)
+      return noAuthState(false)
+    }
+
     const pinnedHome = hasPinnedCursorHome(ctx)
     const sqliteAuth = resolveSqliteDb(ctx)
     const sqliteAccessToken = sqliteAuth ? sqliteAuth.accessToken : null
@@ -234,22 +360,14 @@
     }
 
     const cliAuth = pinnedHome ? null : readCliAuth(ctx)
-    if (cliAuth) {
-      return {
-        accessToken: cliAuth.accessToken,
-        refreshToken: cliAuth.refreshToken,
-        source: "cli",
-        sqliteDbPath: null,
-      }
+    if (cliAuth) return cliAuthState(cliAuth)
+
+    if (!pinnedHome) {
+      const grokAuth = readGrokHomeAuth(ctx)
+      if (grokAuth) return grokHomeAuthState(grokAuth)
     }
 
-    return {
-      accessToken: null,
-      refreshToken: null,
-      source: null,
-      sqliteDbPath: null,
-      encrypted: !!(sqliteAuth && sqliteAuth.encrypted),
-    }
+    return noAuthState(!!(sqliteAuth && sqliteAuth.encrypted))
   }
 
   function getTokenSubject(ctx, token) {
@@ -261,6 +379,10 @@
   }
 
   function persistAccessToken(ctx, source, accessToken, sqliteDbPath) {
+    if (source === "grok-home") {
+      ctx.host.log.warn("persist skipped: grok home auth is read only")
+      return false
+    }
     if (source === "keychain") {
       return writeKeychainValue(ctx, KEYCHAIN_ACCESS_TOKEN_SERVICE, accessToken)
     }
@@ -277,6 +399,12 @@
     return payload.exp * 1000 // Convert to milliseconds
   }
 
+  function isAccessTokenExpired(ctx, token) {
+    const expiresAtMs = getTokenExpiration(ctx, token)
+    if (expiresAtMs === null) return false
+    return currentTimeMs() >= expiresAtMs
+  }
+
   function needsRefresh(ctx, accessToken, nowMs) {
     if (!accessToken) return true
     const expiresAt = getTokenExpiration(ctx, accessToken)
@@ -288,6 +416,10 @@
   }
 
   function refreshToken(ctx, refreshTokenValue, source, sqliteDbPath) {
+    if (source === "grok-home") {
+      ctx.host.log.warn("refresh skipped: grok home auth is read only")
+      return null
+    }
     if (!refreshTokenValue) {
       ctx.host.log.warn("refresh skipped: no refresh token")
       return null
@@ -929,7 +1061,7 @@
     const sqliteDbPath = authState.sqliteDbPath
 
     if (!accessToken && !refreshTokenValue) {
-      ctx.host.log.error("probe failed: no access or refresh token in sqlite/keychain/cli")
+      ctx.host.log.error("probe failed: no access or refresh token in sqlite/keychain/cli/grok-home")
       if (authState.encrypted) throw ENCRYPTED_HINT
       throw "Not logged in. " + LOGIN_HINT
     }
@@ -944,7 +1076,7 @@
         (refreshTokenValue ? "yes" : "no")
     )
 
-    const nowMs = Date.now()
+    const nowMs = currentTimeMs()
 
     // Proactively refresh if token is expired or about to expire
     if (needsRefresh(ctx, accessToken, nowMs)) {
