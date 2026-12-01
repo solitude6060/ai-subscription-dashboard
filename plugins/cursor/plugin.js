@@ -1308,10 +1308,6 @@
     const planShape = readCursorPlanShape(planBody)
     let billingKind = classifyCursorPlan(planShape)
     if (billingKind === "unknown") logUnknownCursorPlan(ctx, planShape)
-    if (planBody == null) {
-      var cycleMs = usageBillingCycleMs(usage)
-      if (cycleMs > 0 && cycleMs <= 8 * DAY_MS) billingKind = "unified"
-    }
 
     const normalizedPlanName = typeof planName === "string"
       ? planName.toLowerCase()
@@ -1325,6 +1321,12 @@
     const hasTotalUsagePercent = hasPlanUsage &&
       typeof usage.planUsage.totalPercentUsed === "number" &&
       Number.isFinite(usage.planUsage.totalPercentUsed)
+    // A failed GetPlanInfo leaves no plan fields; a usage cycle of at most 8 days with a
+    // pool percent is the weekly pool of a unified account, not a monthly legacy cycle.
+    if (planBody == null && hasTotalUsagePercent) {
+      var cycleMs = usageBillingCycleMs(usage)
+      if (cycleMs > 0 && cycleMs <= 8 * DAY_MS) billingKind = "unified"
+    }
 
     // Enterprise and some Team request-based accounts can return no planUsage
     // or a planUsage object without limit from the Connect API.

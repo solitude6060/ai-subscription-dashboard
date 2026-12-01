@@ -187,7 +187,10 @@ export async function updateProviderAccount(
   const others = (await storage.listProviderAccounts(existing.providerId)).filter(
     (account) => account.id !== id,
   );
-  if (others.some((account) => accountHomeKey(existing.providerId, account.homePath) === accountHomeKey(existing.providerId, next.homePath))) {
+  if (
+    next.homePath !== existing.homePath
+    && others.some((account) => accountHomeKey(existing.providerId, account.homePath) === accountHomeKey(existing.providerId, next.homePath))
+  ) {
     throw new Error("An account with this home path already exists for this provider");
   }
 

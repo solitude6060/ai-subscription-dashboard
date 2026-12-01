@@ -41,6 +41,7 @@ Each refresh is classified from `GetPlanInfo`:
 
 - **Unified** when the top-level field `isMerged` is `true`, or `planInfo.includedUsagePeriod` ends with `WEEKLY`.
 - **Legacy** when `includedUsagePeriod` ends with `MONTHLY`, or both `isMerged` and `includedUsagePeriod` are absent. A legacy monthly plan label is `<plan> · Monthly`. The lines stay the ones in the table above.
+- **Unified** also when `GetPlanInfo` fails (no plan body), the usage answer has `planUsage.totalPercentUsed`, and its billing cycle is more than 0 and at most 8 days. A failed plan request with a monthly cycle, or without `totalPercentUsed`, stays on the legacy path and its request-based fallbacks.
 - **Unknown** for any other shape, including an unrecognised `includedUsagePeriod`. The lines stay the same as today. One warning is written per refresh and names the two field values. It does not include tokens or account ids.
 
 The unified branch was built from third-party field shapes in `stealth-factory/opscope` revision `0de2030c2a037933784c4323d10c5b40d5ab4b39`. It has not been checked against a unified account.
@@ -50,7 +51,7 @@ On a unified account the plan label is `<plan> · Weekly`. One progress line, `W
 `GetUserPrepaidBilling` and `GetHardLimit` run only for a unified account. Both send `{}`.
 
 - `Prepaid Credit` is shown when `fundedCents` is greater than 0. The dollar limit is `fundedCents / 100`. The dollar used value is `(fundedCents - availableCents) / 100`, and a missing `availableCents` counts as 0. A failed call logs a warning and omits the line.
-- `Additional Usage` is `Off` when `noUsageBasedAllowed` is `true`. It is the text `No limit` when `hardLimit` is greater than or equal to `2147483647`. That sentinel is never formatted as money. When `hardLimit` is greater than 0 and below the sentinel, the line is a dollar progress bar: the limit is `hardLimit` in dollars, the used value is `spendLimitUsage.individualUsed / 100` (those cents, or 0), and it has no reset. Any other value omits the line. A failed call logs a warning and omits the line.
+- `Additional Usage` is `Off` when `noUsageBasedAllowed` is `true`. It is the text `No limit` when `hardLimit` is greater than or equal to `2147483647`. That sentinel is never formatted as money. When `hardLimit` is greater than 0 and below the sentinel, the line is a dollar progress bar: the limit is `hardLimit` in dollars, the used value is the prepaid answer's `spentThisMonthCents / 100` when present, otherwise `spendLimitUsage.individualUsed / 100`, otherwise 0, and it has no reset. Any other value omits the line. A failed call logs a warning and omits the line.
 
 When the Grok (xAI account) card has the `Billing` / `Unified Plan` badge and its Weekly progress line has the same `resetsAt` and `periodDurationMs`, to the millisecond, as this `Weekly Pool` line, the Grok Weekly meter is stored as text that points at this card. Allowance and the summary then count the pool once, on this card. A mismatch leaves both cards unchanged.
 
