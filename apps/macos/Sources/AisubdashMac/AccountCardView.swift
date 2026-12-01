@@ -17,6 +17,7 @@ struct AccountCardView: View {
     let onTogglePin: (String) -> Void
     var reorder: AccountCardReorder?
     @State private var isDropTargeted = false
+    @State private var showsMoreDetails = false
 
     var body: some View {
         if let reorder {
@@ -44,7 +45,7 @@ struct AccountCardView: View {
     private var card: some View {
         VStack(alignment: .leading, spacing: 6) {
             header
-            if account.quotas.isEmpty && account.details.isEmpty {
+            if account.quotas.isEmpty && account.details.isEmpty && account.moreDetails.isEmpty {
                 Text("No quota reported")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -55,18 +56,31 @@ struct AccountCardView: View {
                     }
                 }
                 ForEach(account.details) { detail in
-                    HStack(spacing: 6) {
-                        Text(detail.label)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .layoutPriority(-1)
-                        Text(detail.value)
-                            .fontWeight(.semibold)
-                            .monospacedDigit()
-                            .lineLimit(1)
+                    DetailRowView(detail: detail, now: now)
+                }
+                if !account.moreDetails.isEmpty {
+                    // DisclosureGroup does not expand in the .window panel on macOS 27.2
+                    // (docs/fix-logs/2026-11-22-macos-menu-bar-fix-log.md); a Button toggling @State does.
+                    Button {
+                        showsMoreDetails.toggle()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: showsMoreDetails ? "chevron.down" : "chevron.right")
+                                .font(.caption)
+                                .frame(width: 12)
+                            Text("Details (\(account.moreDetails.count))")
+                        }
+                        .foregroundStyle(.secondary)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .font(.callout)
-                    .accessibilityElement(children: .combine)
+                    .accessibilityValue(showsMoreDetails ? "Expanded" : "Collapsed")
+                    if showsMoreDetails {
+                        ForEach(account.moreDetails) { detail in
+                            DetailRowView(detail: detail, now: now)
+                        }
+                    }
                 }
             }
         }
@@ -129,6 +143,48 @@ struct AccountCardView: View {
                     .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
             }
             .accessibilityHidden(true)
+    }
+}
+
+/// A text or badge value: the label left, the value or the expiry countdown right.
+private struct DetailRowView: View {
+    let detail: UsageDetail
+    let now: Date
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(detail.label)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(-1)
+            if let expiresAt = detail.expiresAt {
+                Text(QuotaFormatter.expiryCountdown(expiresAt, now: now))
+                    .fontWeight(.semibold)
+                    .foregroundStyle(expiryTint(expiresAt))
+                    .fixedSize()
+                    .help("Expires \(QuotaFormatter.absoluteTimestamp(expiresAt))")
+            } else if let value = detail.value {
+                Text(value)
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .help(value)
+            }
+        }
+        .font(.callout)
+        .accessibilityElement(children: .combine)
+    }
+
+    // Matches the web reset-credit badge: red when urgent, orange when soon, darker for this week,
+    // muted otherwise and once expired.
+    private func expiryTint(_ expiresAt: Date) -> Color {
+        guard expiresAt > now else { return .secondary }
+        switch detail.tone {
+        case "urgent": return .red
+        case "soon": return .orange
+        case "week": return .primary
+        default: return .secondary
+        }
     }
 }
 

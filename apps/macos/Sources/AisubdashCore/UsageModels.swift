@@ -68,16 +68,29 @@ public struct UsageQuota: Hashable, Sendable, Identifiable {
     }
 }
 
-/// A snapshot text line: a value without a limit, such as a credit balance.
+/// A snapshot text or badge line: a value without a limit, such as a credit balance, or an expiry.
 public struct UsageDetail: Hashable, Sendable, Identifiable {
     public let id: String
     public let label: String
-    public let value: String
+    public let value: String?
+    public let expiresAt: Date?
+    public let tone: String?
+    public let isBadge: Bool
 
-    public init(id: String, label: String, value: String) {
+    public init(
+        id: String,
+        label: String,
+        value: String? = nil,
+        expiresAt: Date? = nil,
+        tone: String? = nil,
+        isBadge: Bool = false
+    ) {
         self.id = id
         self.label = label
         self.value = value
+        self.expiresAt = expiresAt
+        self.tone = tone
+        self.isBadge = isBadge
     }
 }
 
@@ -86,6 +99,8 @@ public struct UsageAccount: Hashable, Sendable, Identifiable {
     public let name: String
     public let quotas: [UsageQuota]
     public let details: [UsageDetail]
+    /// Lines the web card shows behind Show Details.
+    public let moreDetails: [UsageDetail]
     public let observedAt: Date?
     public let refreshFailed: Bool
 
@@ -94,6 +109,7 @@ public struct UsageAccount: Hashable, Sendable, Identifiable {
         name: String,
         quotas: [UsageQuota],
         details: [UsageDetail] = [],
+        moreDetails: [UsageDetail] = [],
         observedAt: Date? = nil,
         refreshFailed: Bool = false
     ) {
@@ -101,8 +117,20 @@ public struct UsageAccount: Hashable, Sendable, Identifiable {
         self.name = name
         self.quotas = quotas
         self.details = details
+        self.moreDetails = moreDetails
         self.observedAt = observedAt
         self.refreshFailed = refreshFailed
+    }
+
+    /// Values other than badges. Plugins add a badge such as "Status: No usage data" when they
+    /// have nothing to report, so badges are shown but do not count as a reading.
+    public var valueCount: Int {
+        (details + moreDetails).filter { !$0.isBadge }.count
+    }
+
+    /// True when the account reports a quota or a value.
+    public var hasReading: Bool {
+        !quotas.isEmpty || valueCount > 0
     }
 }
 
@@ -148,6 +176,22 @@ enum UsageContractDecoder {
             snapshotsByProviderId[providerId] = obj
         }
 
+        // The web gives the enabled accounts of one provider that have card lines a shared card. Each
+        // column leaves its Account badge out of the split and shows it as the heading
+        // (AccountColumn in dashboard-page.tsx).
+        var cardAccountsPerProvider: [String: Int] = [:]
+        for item in providerItems {
+            guard case .object(let obj) = item,
+                  let providerId = nonEmptyString(obj["providerId"]),
+                  case .bool(true) = obj["enabled"],
+                  let snapshot = snapshotsByProviderId[providerId],
+                  hasCardLines(snapshot)
+            else {
+                continue
+            }
+            cardAccountsPerProvider[baseProviderID(providerId), default: 0] += 1
+        }
+
         var accounts: [UsageAccount] = []
         for item in providerItems {
             guard case .object(let obj) = item,
@@ -168,9 +212,10 @@ enum UsageContractDecoder {
                 ?? (refreshFailed ? nil : parseISO8601(obj["lastRefreshAt"]))
             let observedAt = snapshotTime.map { max($0, successTime ?? $0) }
             let quotas = snapshot.map { decodeQuotas(from: $0, providerId: providerId) } ?? []
-            // Accounts with quotas carry many secondary text lines; the compact panel shows
-            // text lines only for an account that has nothing else, three at most.
-            let details = quotas.isEmpty ? Array((snapshot.map(decodeDetails) ?? []).prefix(3)) : []
+            let sharesCard = cardAccountsPerProvider[baseProviderID(providerId), default: 0] > 1
+            let (details, moreDetails) = snapshot.map {
+                decodeDetails(from: $0, countsAccountBadges: !sharesCard)
+            } ?? ([], [])
 
             accounts.append(
                 UsageAccount(
@@ -178,6 +223,7 @@ enum UsageContractDecoder {
                     name: name,
                     quotas: quotas,
                     details: details,
+                    moreDetails: moreDetails,
                     observedAt: observedAt,
                     refreshFailed: refreshFailed
                 )
@@ -245,18 +291,81 @@ enum UsageContractDecoder {
         return []
     }
 
-    private static func decodeDetails(from snapshot: [String: JSONValue]) -> [UsageDetail] {
-        guard case .object(let raw) = snapshot["raw"], case .array(let lines) = raw["lines"] else { return [] }
-        return lines.enumerated().compactMap { index, line in
-            guard case .object(let obj) = line,
-                  nonEmptyString(obj["type"]) == "text",
-                  let label = nonEmptyString(obj["label"]),
-                  let value = nonEmptyString(obj["value"])
-            else {
-                return nil
+    // The web card split (`splitDashboardLines` in apps/web/src/pages/dashboard-page.tsx): a snapshot
+    // with more than three lines shows these labels directly and the rest behind Show Details.
+    private static let summaryTextLabels: Set<String> = ["Today", "Included Spend"]
+    private static let summaryBadgeLabels: Set<String> = ["Status", "Account"]
+
+    private static func baseProviderID(_ providerId: String) -> String {
+        String(providerId.prefix { $0 != ":" })
+    }
+
+    private static func hasCardLines(_ snapshot: [String: JSONValue]) -> Bool {
+        guard case .object(let raw) = snapshot["raw"] else { return false }
+        if case .array = raw["lines"] { return true }
+        if case .object = raw["quota"] { return true }
+        return false
+    }
+
+    private static func isAccountBadge(_ line: JSONValue) -> Bool {
+        guard case .object(let obj) = line, case .string("badge") = obj["type"] else { return false }
+        if case .string("Account") = obj["label"] { return true }
+        return false
+    }
+
+    private static func decodeDetails(
+        from snapshot: [String: JSONValue],
+        countsAccountBadges: Bool
+    ) -> (details: [UsageDetail], moreDetails: [UsageDetail]) {
+        guard case .object(let raw) = snapshot["raw"] else { return ([], []) }
+        guard case .array(let lines) = raw["lines"] else {
+            // A quota snapshot (MiniMax): the web card adds these lines (linesFromRaw in format.ts).
+            guard case .object = raw["quota"] else { return ([], []) }
+            let details = [("Plan", raw["planName"]), ("Region", raw["region"])].compactMap { label, value in
+                nonEmptyString(value).map { UsageDetail(id: label, label: label, value: $0) }
             }
-            return UsageDetail(id: "\(index):\(label)", label: label, value: value)
+            return (details, [])
         }
+        // An Account badge is a summary line, so leaving it out of the count keeps it in details.
+        let lineCount = countsAccountBadges ? lines.count : lines.filter { !isAccountBadge($0) }.count
+        var details: [UsageDetail] = []
+        var moreDetails: [UsageDetail] = []
+        for (index, line) in lines.enumerated() {
+            guard case .object(let obj) = line,
+                  case .string(let rawLabel) = obj["label"],
+                  let label = nonEmptyString(obj["label"])
+            else {
+                continue
+            }
+            let id = "\(index):\(label)"
+            let detail: UsageDetail
+            let isSummary: Bool
+            // The web matches the label as sent, without trimming.
+            switch nonEmptyString(obj["type"]) {
+            case "text":
+                guard let value = nonEmptyString(obj["value"]) else { continue }
+                detail = UsageDetail(id: id, label: label, value: value)
+                isSummary = summaryTextLabels.contains(rawLabel)
+            case "badge":
+                detail = UsageDetail(
+                    id: id,
+                    label: label,
+                    value: nonEmptyString(obj["text"]),
+                    expiresAt: parseISO8601(obj["expiresAt"]),
+                    tone: nonEmptyString(obj["tone"]),
+                    isBadge: true
+                )
+                isSummary = summaryBadgeLabels.contains(rawLabel)
+            default:
+                continue
+            }
+            if lineCount <= 3 || isSummary {
+                details.append(detail)
+            } else {
+                moreDetails.append(detail)
+            }
+        }
+        return (details, moreDetails)
     }
 
     private struct ParsedQuota {

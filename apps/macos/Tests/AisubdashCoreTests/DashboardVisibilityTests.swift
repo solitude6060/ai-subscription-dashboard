@@ -38,6 +38,33 @@ final class DashboardVisibilityTests: XCTestCase {
         XCTAssertEqual(store.nearLimitCount, 0)
     }
 
+    func testFurtherDetailsMakeAnAccountVisibleAndBadgesAloneDoNot() async {
+        let dashboard = UsageDashboard(accounts: [
+            UsageAccount(id: "manual", name: "Manual", quotas: []),
+            UsageAccount(
+                id: "grok", name: "Grok", quotas: [],
+                moreDetails: [UsageDetail(id: "0", label: "Yesterday", value: "$2.13")]
+            ),
+            UsageAccount(
+                id: "codex:work", name: "Codex · work", quotas: [],
+                details: [UsageDetail(id: "0", label: "Status", value: "No usage data", isBadge: true)]
+            ),
+            UsageAccount(
+                id: "cursor", name: "Cursor", quotas: [],
+                moreDetails: [UsageDetail(id: "0", label: "Pay as you go", value: "Disabled", isBadge: true)]
+            ),
+        ])
+        let store = DashboardStore(preferences: InMemoryDashboardPreferences(), loadDashboard: { _ in dashboard })
+
+        await store.reload()
+
+        // A placeholder badge such as "No usage data" does not make an account visible.
+        // A badge behind Details does not either.
+        XCTAssertEqual(store.visibleAccounts.map(\.id), ["grok"])
+        XCTAssertEqual(store.hiddenAccountCount, 3)
+        XCTAssertEqual(store.dashboard?.accounts.last?.valueCount, 0)
+    }
+
     func testOverridesMatchExactAccountIDsAndPreserveServerOrder() async {
         let store = makeStore()
         await store.reload()

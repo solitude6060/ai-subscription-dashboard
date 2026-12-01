@@ -39,6 +39,11 @@ public enum QuotaFormatter {
         return "\(prefix) \(shortDuration(seconds))"
     }
 
+    public static func expiryCountdown(_ expiresAt: Date, now: Date) -> String {
+        let seconds = expiresAt.timeIntervalSince(now)
+        return seconds > 0 ? "in \(shortDuration(seconds))" : "Expired"
+    }
+
     public static func readingAge(_ observedAt: Date?, now: Date) -> String {
         guard let observedAt else { return "No reading time" }
         return "\(shortDuration(now.timeIntervalSince(observedAt))) ago"
