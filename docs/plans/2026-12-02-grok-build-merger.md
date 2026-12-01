@@ -158,3 +158,20 @@ named providers, stopped by PID.
   lines, so the `cursor::session` source alone serves the card. The SHA-256 of
   `~/.grok-cursor/auth.json` was unchanged afterwards.
 - The unified branch has no live check (no unified account).
+
+## Rules Added In Review
+
+The review (`docs/reviews/2026-12-02-grok-build-merger-review.md`) added these rules to the contract:
+
+- A failed `GetPlanInfo` is classified unified only when the usage answer has `planUsage.totalPercentUsed` and a billing cycle above 0 and at most 8 days (R1-4, R2-5).
+- Additional Usage spend: `spentThisMonthCents` from the prepaid answer, then `spendLimitUsage.individualUsed`, then 0 (R1-5, R2-4).
+- The shared-pool match uses only enabled Cursor cards and runs only in the server refresh; the offline `cli-status --refresh` stores plugin output unchanged (R1-3, R2-1, R2-2).
+- An auth entry carrying the other vendor's key prefix or issuer is rejected by both plugins and by account detection (R1-6, R1-7).
+- Cursor account homes are compared by real path on create and on a home-path change (R1-2, R2-6).
+
+## Verification At The Final Head (2026-12-02 02:06 +0800)
+
+- `smoke.sh` re-run at `0f8da20e` (logs `smoke/real-20261202T0206.log`, `smoke/grokhome-20261202T0206.log`; the earlier run is in `smoke/run-ab244afc/`): same results as above, `Ultra · Monthly` legacy lines, Grok `Weekly` kept with no `Unified Plan` badge, the `cursor::session` source alone serves the card, `~/.grok-cursor/auth.json` unchanged.
+- Redaction audit (AGENTS.md plugin rule) against `src-tauri/src/plugin_engine/host_api.rs`: the two new requests send `{}` and return amounts and flags only (`fundedCents`, `availableCents`, `spentThisMonthCents`, `hardLimit`, `hardLimitPerUser`, `noUsageBasedAllowed`); new log lines carry plan enum values and file paths, a pattern the plugins already used; tokens in auth entries are JWTs covered by the `eyJ` rule. No gap found.
+- `src-tauri` is compiled only by `.github/workflows/publish.yml` on release tags; PR CI does not build it, so the R1-1 whitelist edit has not been compiled.
+- The macOS panel mirrors the web summary allowlists (`apps/macos/Sources/AisubdashCore/UsageModels.swift:296-297`) and was not updated: on a unified account it puts `Additional Usage`, the shared-pool text and the `Billing` badge behind Show Details. Recorded as a follow-up.
