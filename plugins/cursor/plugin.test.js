@@ -996,7 +996,7 @@ describe("cursor plugin", () => {
   it("leaves the plan unchanged for any other includedUsagePeriod", async () => {
     const result = await probeCursorPlan({
       planName: "Ultra",
-      includedUsagePeriod: "INCLUDED_USAGE_PERIOD_WEEKLY",
+      includedUsagePeriod: "INCLUDED_USAGE_PERIOD_QUARTERLY",
     })
     expect(result.plan).toBe("Ultra")
   })
@@ -3135,5 +3135,276 @@ describe("cursor usage event ranges", () => {
     const result = plugin.probe(ctx)
 
     expect(lineValue(result, "Events Note")).toBe("Partial sample (incomplete fetch)")
+  })
+})
+
+describe("cursor plan shape", () => {
+  const cycleEndMs = Date.parse("2026-12-15T00:00:00.000Z")
+  const legacyStartMs = Date.parse("2026-11-15T00:00:00.000Z")
+  const unifiedStartMs = Date.parse("2026-12-08T00:00:00.000Z")
+  const legacyPeriodMs = cycleEndMs - legacyStartMs
+  const unifiedPeriodMs = cycleEndMs - unifiedStartMs
+  const resetsAt = "2026-12-15T00:00:00.000Z"
+
+  beforeEach(() => {
+    delete globalThis.__openusage_plugin
+    vi.resetModules()
+  })
+
+  function legacyUsage() {
+    return {
+      enabled: true,
+      billingCycleStart: String(legacyStartMs),
+      billingCycleEnd: String(cycleEndMs),
+      planUsage: {
+        limit: 40000,
+        totalSpend: 23222,
+        includedSpend: 20000,
+        remaining: 20000,
+        autoPercentUsed: 10,
+        apiPercentUsed: 20,
+        totalPercentUsed: 15.48,
+      },
+      spendLimitUsage: { limitType: "user" },
+    }
+  }
+
+  function legacyLines() {
+    const period = {
+      resetsAt,
+      periodDurationMs: legacyPeriodMs,
+    }
+    return [
+      {
+        type: "progress",
+        label: "Total usage",
+        used: 15.48,
+        limit: 100,
+        format: { kind: "percent" },
+        ...period,
+        limitValue: 400,
+        limitUnit: "usd",
+        usedValue: 232.22,
+      },
+      { type: "text", label: "Included Spend", value: "$200.00 of $400.00" },
+      {
+        type: "progress",
+        label: "Auto usage",
+        used: 10,
+        limit: 100,
+        format: { kind: "percent" },
+        ...period,
+      },
+      {
+        type: "progress",
+        label: "API usage",
+        used: 20,
+        limit: 100,
+        format: { kind: "percent" },
+        ...period,
+      },
+    ]
+  }
+
+  async function probeShape(planBody, usage, extra) {
+    const ctx = makeCtx()
+    const token = makeJwt({ exp: 9999999999, sub: "auth0|fixture" })
+    ctx.host.sqlite.query.mockReturnValue(JSON.stringify([{ value: token }]))
+    ctx.host.http.request.mockImplementation((opts) => {
+      const url = String(opts.url)
+      if (extra) {
+        const custom = extra(url, opts)
+        if (custom) return custom
+      }
+      if (url.includes("GetCurrentPeriodUsage")) {
+        return { status: 200, bodyText: JSON.stringify(usage) }
+      }
+      if (url.includes("GetPlanInfo")) {
+        return { status: 200, bodyText: JSON.stringify(planBody) }
+      }
+      return { status: 200, bodyText: "{}" }
+    })
+    const plugin = await loadPlugin()
+    return { ctx, result: plugin.probe(ctx) }
+  }
+
+  function requested(ctx, name) {
+    return ctx.host.http.request.mock.calls.some((call) => String(call[0].url).includes(name))
+  }
+
+  it("keeps today's lines for a measured legacy monthly account and skips unified endpoints", async () => {
+    const { ctx, result } = await probeShape({
+      planInfo: {
+        planName: "Ultra",
+        includedUsagePeriod: "INCLUDED_USAGE_PERIOD_MONTHLY",
+        billingCycleEnd: String(cycleEndMs),
+        price: "$200/mo",
+        planOwner: "user",
+      },
+    }, legacyUsage())
+
+    expect(result.plan).toBe("Ultra · Monthly")
+    expect(result.lines).toEqual(legacyLines())
+    expect(requested(ctx, "GetUserPrepaidBilling")).toBe(false)
+    expect(requested(ctx, "GetHardLimit")).toBe(false)
+  })
+
+  it("shows one Weekly Pool, prepaid credit, and No limit on a unified account", async () => {
+    const { ctx, result } = await probeShape({
+      isMerged: true,
+      planInfo: {
+        planName: "Ultra",
+        includedUsagePeriod: "INCLUDED_USAGE_PERIOD_WEEKLY",
+        billingCycleEnd: String(cycleEndMs),
+        price: "$200/mo",
+        planOwner: "user",
+      },
+    }, {
+      enabled: true,
+      billingCycleStart: String(unifiedStartMs),
+      billingCycleEnd: String(cycleEndMs),
+      planUsage: {
+        totalPercentUsed: 40,
+        autoPercentUsed: 10,
+        apiPercentUsed: 20,
+      },
+      spendLimitUsage: { limitType: "user" },
+    }, (url) => {
+      if (url.includes("GetUserPrepaidBilling")) {
+        return {
+          status: 200,
+          bodyText: JSON.stringify({ fundedCents: 8000, availableCents: 3000 }),
+        }
+      }
+      if (url.includes("GetHardLimit")) {
+        return { status: 200, bodyText: JSON.stringify({ hardLimit: 2147483647 }) }
+      }
+      return null
+    })
+
+    expect(result.plan).toBe("Ultra · Weekly")
+    expect(result.lines).toEqual([
+      {
+        type: "progress",
+        label: "Weekly Pool",
+        used: 40,
+        limit: 100,
+        format: { kind: "percent" },
+        resetsAt,
+        periodDurationMs: unifiedPeriodMs,
+      },
+      {
+        type: "progress",
+        label: "Prepaid Credit",
+        used: 50,
+        limit: 80,
+        format: { kind: "dollars" },
+      },
+      { type: "text", label: "Additional Usage", value: "No limit" },
+    ])
+    expect(result.lines.some((line) => line.label === "Total usage" || line.label === "Auto usage" || line.label === "API usage" || line.label === "Included Spend")).toBe(false)
+    expect(JSON.stringify(result)).not.toContain("2147483647")
+    const prepaid = ctx.host.http.request.mock.calls.find((call) => String(call[0].url).includes("GetUserPrepaidBilling"))
+    const hard = ctx.host.http.request.mock.calls.find((call) => String(call[0].url).includes("GetHardLimit"))
+    expect(prepaid[0].method).toBe("POST")
+    expect(prepaid[0].bodyText).toBe("{}")
+    expect(hard[0].bodyText).toBe("{}")
+  })
+
+  it("shows additional usage as dollars spent against a finite hard limit", async () => {
+    const { result } = await probeShape({
+      isMerged: true,
+      planInfo: {
+        planName: "Ultra",
+        includedUsagePeriod: "INCLUDED_USAGE_PERIOD_WEEKLY",
+      },
+    }, {
+      enabled: true,
+      billingCycleStart: String(unifiedStartMs),
+      billingCycleEnd: String(cycleEndMs),
+      planUsage: { totalPercentUsed: 40 },
+      spendLimitUsage: { individualUsed: 2500, limitType: "user" },
+    }, (url) => {
+      if (url.includes("GetUserPrepaidBilling")) return { status: 200, bodyText: "{}" }
+      if (url.includes("GetHardLimit")) {
+        return { status: 200, bodyText: JSON.stringify({ hardLimit: 100 }) }
+      }
+      return null
+    })
+
+    expect(result.lines.find((line) => line.label === "Additional Usage")).toEqual({
+      type: "progress",
+      label: "Additional Usage",
+      used: 25,
+      limit: 100,
+      format: { kind: "dollars" },
+    })
+  })
+
+  it("shows Additional Usage Off when usage-based spend is disabled", async () => {
+    const { result } = await probeShape({
+      isMerged: true,
+      planInfo: { planName: "Ultra", includedUsagePeriod: "INCLUDED_USAGE_PERIOD_WEEKLY" },
+    }, {
+      enabled: true,
+      billingCycleStart: String(unifiedStartMs),
+      billingCycleEnd: String(cycleEndMs),
+      planUsage: { totalPercentUsed: 40 },
+      spendLimitUsage: { individualUsed: 2500 },
+    }, (url) => {
+      if (url.includes("GetUserPrepaidBilling")) return { status: 200, bodyText: "{}" }
+      if (url.includes("GetHardLimit")) {
+        return { status: 200, bodyText: JSON.stringify({ noUsageBasedAllowed: true, hardLimit: 100 }) }
+      }
+      return null
+    })
+
+    expect(result.lines.find((line) => line.label === "Additional Usage")).toEqual({
+      type: "text",
+      label: "Additional Usage",
+      value: "Off",
+    })
+  })
+
+  it("keeps today's lines for an unrecognised period and warns once", async () => {
+    const { ctx, result } = await probeShape({
+      planInfo: {
+        planName: "Ultra",
+        includedUsagePeriod: "INCLUDED_USAGE_PERIOD_QUARTERLY",
+        billingCycleEnd: String(cycleEndMs),
+        price: "$200/mo",
+        planOwner: "user",
+      },
+    }, legacyUsage())
+
+    expect(result.plan).toBe("Ultra")
+    expect(result.lines).toEqual(legacyLines())
+    expect(requested(ctx, "GetUserPrepaidBilling")).toBe(false)
+    expect(requested(ctx, "GetHardLimit")).toBe(false)
+    expect(ctx.host.log.warn).toHaveBeenCalledTimes(1)
+    expect(ctx.host.log.warn).toHaveBeenCalledWith(
+      "unrecognised cursor plan shape: isMerged=absent includedUsagePeriod=INCLUDED_USAGE_PERIOD_QUARTERLY",
+    )
+  })
+
+  it("still shows the weekly pool when prepaid billing fails", async () => {
+    const { ctx, result } = await probeShape({
+      isMerged: true,
+      planInfo: { planName: "Ultra", includedUsagePeriod: "INCLUDED_USAGE_PERIOD_WEEKLY" },
+    }, {
+      enabled: true,
+      billingCycleStart: String(unifiedStartMs),
+      billingCycleEnd: String(cycleEndMs),
+      planUsage: { totalPercentUsed: 40 },
+    }, (url) => {
+      if (url.includes("GetUserPrepaidBilling")) throw new Error("prepaid down")
+      if (url.includes("GetHardLimit")) return { status: 200, bodyText: "{}" }
+      return null
+    })
+
+    expect(result.lines.find((line) => line.label === "Weekly Pool").used).toBe(40)
+    expect(result.lines.find((line) => line.label === "Prepaid Credit")).toBeUndefined()
+    expect(ctx.host.log.warn).toHaveBeenCalled()
+    expect(ctx.host.log.warn.mock.calls.some((call) => String(call[0]).toLowerCase().includes("prepaid"))).toBe(true)
   })
 })

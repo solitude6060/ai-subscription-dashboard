@@ -29,6 +29,32 @@ describe("quota observations", () => {
     expect(quotaWindowKey("codex:codex", "Session")).toBe("session");
     expect(quotaWindowKey("antigravity:acct1", "Gemini Pro")).toBe("model:gemini-pro");
     expect(quotaWindowKey("cursor", "Total usage")).toBe("cursor:total-usage");
+    expect(quotaWindowKey("cursor", "Weekly Pool")).toBe("cursor:weekly-pool");
+    expect(quotaWindowKey("cursor:acct", "Weekly Pool")).toBe("cursor:weekly-pool");
+  });
+
+  test("keeps the old total-usage key separate from the weekly pool", () => {
+    const rows = observationsFromLines("cursor", [
+      {
+        type: "progress",
+        label: "Total usage",
+        used: 10,
+        limit: 100,
+        format: { kind: "percent" },
+      },
+      {
+        type: "progress",
+        label: "Weekly Pool",
+        used: 20,
+        limit: 100,
+        format: { kind: "percent" },
+      },
+    ], "2026-09-27T00:00:00.000Z");
+
+    expect(rows.map((row) => row.windowKey).sort()).toEqual([
+      "cursor:total-usage",
+      "cursor:weekly-pool",
+    ]);
   });
 
   test("reads percent windows and keeps an absolute dollar limit beside the percent", () => {

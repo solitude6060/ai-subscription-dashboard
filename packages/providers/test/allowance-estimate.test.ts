@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   buildAllowanceEstimates,
+  chooseWindows,
   type AllowanceObservation,
   type AllowanceTokenRow,
 } from "../src/allowance-estimate";
@@ -800,5 +801,57 @@ describe("allowance estimates", () => {
         percentEnd: 30,
       }),
     ]);
+  });
+
+  test("prefers the cursor weekly pool over a longer window and still prefers weekly first", () => {
+    const day = 24 * 60 * 60 * 1000;
+    const chosen = chooseWindows([
+      observation({
+        providerId: "cursor",
+        windowKey: "cursor:weekly-pool",
+        windowLabel: "Weekly Pool",
+        periodMs: 7 * day,
+        observedAt: "2026-09-29T00:00:00.000Z",
+        resetsAt: "2026-10-06T00:00:00.000Z",
+      }),
+      observation({
+        providerId: "cursor",
+        windowKey: "cursor:total-usage",
+        windowLabel: "Total usage",
+        periodMs: 30 * day,
+        observedAt: "2026-09-29T00:00:00.000Z",
+        resetsAt: "2026-10-16T00:00:00.000Z",
+      }),
+      observation({
+        providerId: "cursor",
+        windowKey: "weekly",
+        windowLabel: "Weekly",
+        periodMs: 7 * day,
+        observedAt: "2026-09-29T00:00:00.000Z",
+        resetsAt: "2026-10-06T00:00:00.000Z",
+      }),
+    ]);
+
+    expect(chosen.map((window) => window.windowKey)).toEqual(["weekly"]);
+
+    const withoutWeekly = chooseWindows([
+      observation({
+        providerId: "cursor",
+        windowKey: "cursor:weekly-pool",
+        windowLabel: "Weekly Pool",
+        periodMs: 7 * day,
+        observedAt: "2026-09-29T00:00:00.000Z",
+        resetsAt: "2026-10-06T00:00:00.000Z",
+      }),
+      observation({
+        providerId: "cursor",
+        windowKey: "cursor:total-usage",
+        windowLabel: "Total usage",
+        periodMs: 30 * day,
+        observedAt: "2026-09-29T00:00:00.000Z",
+        resetsAt: "2026-10-16T00:00:00.000Z",
+      }),
+    ]);
+    expect(withoutWeekly.map((window) => window.windowKey)).toEqual(["cursor:weekly-pool"]);
   });
 });

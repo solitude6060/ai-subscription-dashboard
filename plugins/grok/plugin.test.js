@@ -491,6 +491,20 @@ describe("grok plugin", () => {
     expect(result.lines.find((l) => l.label === "Credits used")).toBeUndefined()
   })
 
+  it("omits the Weekly line when a unified answer has no creditUsagePercent", async () => {
+    const ctx = makeCtx()
+    writeAuth(ctx)
+    mockGrokApi(ctx, creditsData({ productUsage: [{ product: "GrokBot", usagePercent: 5 }] }))
+
+    const plugin = await loadPlugin()
+    const result = plugin.probe(ctx)
+
+    expect(result.lines.find((l) => l.label === "Weekly")).toBeUndefined()
+    expect(result.lines.find((l) => l.label === "Billing").text).toBe("Unified Plan")
+    expect(result.lines.find((l) => l.label === "Pay as you go").text).toBe("Disabled")
+  })
+
+
   it("parses creditUsagePercent provided as a string", async () => {
     const ctx = makeCtx()
     writeAuth(ctx)
@@ -700,6 +714,49 @@ describe("grok plugin", () => {
     expect(ctx.host.log.error).toHaveBeenCalledWith(
       expect.stringContaining("currentPeriod")
     )
+  })
+
+  it("keeps today's Weekly line for a measured non-unified account and adds no Unified Plan badge", async () => {
+    const ctx = makeCtx()
+    writeAuth(ctx)
+    mockGrokApi(ctx, creditsData({
+      creditUsagePercent: 45,
+      topUpMethod: "TOP_UP_METHOD_CARD",
+      prepaidBalance: { val: 0 },
+      isUnifiedBillingUser: true,
+      productUsage: [{ product: "GrokBuild" }, { product: "GrokChat" }],
+    }))
+
+    const plugin = await loadPlugin()
+    const result = plugin.probe(ctx)
+    const line = result.lines.find((l) => l.label === "Weekly")
+
+    expect(line.type).toBe("progress")
+    expect(line.used).toBe(45)
+    expect(line.limit).toBe(100)
+    expect(line.format).toEqual({ kind: "percent" })
+    expect(line.resetsAt).toBe("2026-08-23T17:26:56.286Z")
+    expect(line.periodDurationMs).toBe(WEEKLY_MS)
+    expect(result.lines.find((l) => l.label === "Billing")).toBeUndefined()
+    expect(result.lines.find((l) => l.text === "Unified Plan")).toBeUndefined()
+  })
+
+  it("adds a Unified Plan badge when productUsage contains GrokBot", async () => {
+    const ctx = makeCtx()
+    writeAuth(ctx)
+    mockGrokApi(ctx, creditsData({
+      creditUsagePercent: 45,
+      topUpMethod: "TOP_UP_METHOD_CARD",
+      isUnifiedBillingUser: true,
+      productUsage: [{ product: "GrokBuild" }, { product: "GrokBot" }],
+    }))
+
+    const plugin = await loadPlugin()
+    const result = plugin.probe(ctx)
+    const badge = result.lines.find((l) => l.label === "Billing")
+
+    expect(result.lines.find((l) => l.label === "Weekly").used).toBe(45)
+    expect(badge).toEqual({ type: "badge", label: "Billing", text: "Unified Plan" })
   })
 
 })
