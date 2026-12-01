@@ -41,7 +41,7 @@ Each refresh is classified from `GetPlanInfo`:
 
 - **Unified** when the top-level field `isMerged` is `true`, or `planInfo.includedUsagePeriod` ends with `WEEKLY`.
 - **Legacy** when `includedUsagePeriod` ends with `MONTHLY`, or both `isMerged` and `includedUsagePeriod` are absent. A legacy monthly plan label is `<plan> · Monthly`. The lines stay the ones in the table above.
-- **Unified** also when `GetPlanInfo` fails (no plan body), the usage answer has `planUsage.totalPercentUsed`, and its billing cycle is more than 0 and at most 8 days. A failed plan request with a monthly cycle, or without `totalPercentUsed`, stays on the legacy path and its request-based fallbacks.
+- **Unified** also when `GetPlanInfo` fails (no plan body), the usage answer has `planUsage.totalPercentUsed`, and its billing cycle is more than 0 and at most 8 days. A failed plan request with a monthly cycle, or without `totalPercentUsed`, stays on the legacy path; its request-based fallbacks apply as before.
 - **Unknown** for any other shape, including an unrecognised `includedUsagePeriod`. The lines stay the same as today. One warning is written per refresh and names the two field values. It does not include tokens or account ids.
 
 The unified branch was built from third-party field shapes in `stealth-factory/opscope` revision `0de2030c2a037933784c4323d10c5b40d5ab4b39`. It has not been checked against a unified account.

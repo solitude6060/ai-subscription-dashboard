@@ -49,3 +49,23 @@ Target: remediation diff `d4654301..647803a0`. Same lanes: Grok Build xhigh; Cla
 | R2-4 | A prepaid answer without `spentThisMonthCents` falls back to `individualUsed`; proto3 may mean $0. | 2 (#3) | opscope `cursor.rs:728-762` falls back to the spend-limit block when the prepaid field is absent and notes both sources omit a zero, so they agree. | LOW | No change: the code matches the source. |
 | R2-5 | The R1-4 switch to unified skips the REST request-based fallbacks when `totalPercentUsed` is missing. | 2 (#4) | The switch ran before `hasTotalUsagePercent` was known. | LOW | Fix: switch only when `totalPercentUsed` is present. |
 | R2-6 | Renaming an existing symlinked Cursor duplicate fails after R1-2. | 2 (#5) | `updateProviderAccount` checked duplicates on every edit. | LOW | Fix: check only when the home path changes. |
+
+## Round 3
+
+Target: remediation diff `c1878422..c185337b`. Same lanes and routes as round 2.
+
+| Lane | Verdict |
+| --- | --- |
+| 1 Grok | APPROVE, no findings |
+| 2 Opus | APPROVE (4 LOW) |
+| 3 Codex | REQUEST_CHANGES (2 MEDIUM) |
+
+| ID | Finding | Lanes | Verified evidence | Severity after triage | Disposition |
+| --- | --- | --- | --- | --- | --- |
+| R3-1 | Two Cursor accounts saved before R1-2 that reach the same `state.vscdb` through a symbolic link can both be enabled again from Settings, so usage events are stored twice under two account ids. | 3 (#1), 2 (#3) | `updateProviderAccount` checks duplicates only when the home path changes (R2-6). `main` (`8ed02fa4`) has the same behaviour: it compared path strings only, so such rows were accepted and could be toggled. Creating a new symbolic-link duplicate stays blocked (R1-2). This deployment has no Cursor account rows. | LOW (behaviour of `main`; no trigger here) | Recorded in the tracker. |
+| R3-2 | On a new database, an offline `cli-status --refresh` of a unified account followed by the first server start lets the one-time quota backfill record the shared pool twice. | 3 (#2) | `backfillQuotaObservations` reads stored snapshots once, guarded by `quota_backfill_v2`; the offline path stores plugin output unchanged (R2-1). This deployment's backfill flag is already set, and its accounts are not unified. | LOW (unified, new database, offline first run) | Recorded in the tracker. |
+| R3-3 | `docs/providers/cursor.md:44` implied the request-based fallbacks run for a failed plan request with a monthly cycle even when `totalPercentUsed` is present. | 2 (#1) | Each fallback requires `!hasTotalUsagePercent`. | LOW | Fixed wording. |
+| R3-4 | The fix log's R1-3 row still listed `cli-status` as a caller of `sharedPoolRecords`. | 2 (#2) | Removed in R2-1. | LOW | Fixed. |
+| R3-5 | Offline double display on a unified account until the next server refresh. | 2 (#4) | Already recorded under R2-1. | LOW | No change. |
+
+Gate: zero unresolved CRITICAL, HIGH or MEDIUM findings after triage; the code reviewed in round 3 is the final code of the branch (later commits change documents only).
