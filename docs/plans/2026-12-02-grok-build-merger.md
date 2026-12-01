@@ -45,9 +45,11 @@ Cursor plugin (`plugins/cursor/plugin.js`):
 
 4. Legacy CLI file at `$XDG_CONFIG_HOME/cursor/auth.json` when `XDG_CONFIG_HOME` is set.
 5. New source after the legacy CLI file: the `cursor::session` entry (key prefix `cursor::`, or
-   `oidc_issuer` `https://cursor.com`) in `<grok home>/auth.json`. The Grok home is
-   `OPENUSAGE_CURSOR_GROK_HOME`, else `GROK_HOME`, else `~/.grok`. Read only: never refresh it and
-   never write it back. The 2.x CLI owns its refresh token.
+   `oidc_issuer` `https://cursor.com`) in `<grok home>/auth.json`. Grok homes are tried in this
+   order: `OPENUSAGE_CURSOR_GROK_HOME`, `GROK_HOME`, `~/.grok`, then the other `~/.grok*`
+   directories in name order. The scan is needed because the service runs without the wrapper's
+   `GROK_HOME` (this host: `~/.grok-cursor`). Read only: never refresh it and never write it back.
+   The 2.x CLI owns its refresh token.
 6. An expired legacy CLI token (JWT `exp` in the past) falls through to the next source.
 7. Pinned homes: an account home that contains `bin/agent-host` or an `auth.json` with a `cursor::`
    entry sets `OPENUSAGE_CURSOR_GROK_HOME` and reads only that source. An account home that is a CLI
@@ -56,8 +58,8 @@ Cursor plugin (`plugins/cursor/plugin.js`):
 
 Accounts (`packages/providers/src/account-detect.ts`, `applyProviderHomeEnv`):
 
-8. Detect lists, as Cursor candidates, `~/.grok*` directories whose `auth.json` has a `cursor::`
-   entry (this host: `~/.grok-cursor`).
+8. Detect does not list Grok homes as extra Cursor accounts: the default chain (item 5) already
+   reads them, and listing the same sign-in again would draw the account twice.
 9. Overlay guard: a desktop config root reached through a symbolic link resolves to its real path,
    and a root whose real path equals an already listed root is not listed again.
 
