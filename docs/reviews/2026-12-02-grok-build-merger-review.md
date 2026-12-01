@@ -30,3 +30,22 @@ Triage rule (owner, 2026-11-26): a finding blocks only with a trigger reachable 
 | R1-11 | Tokens spent through Grok do not feed the implied allowance of `cursor:weekly-pool`. | 2 | `quota-view.ts:56`, `allowance-cycles.ts:126` match tokens by provider id. | LOW | Deferred: outside the plan's count-once requirement. |
 
 Checked and passing in all lanes: no Cursor token reaches an xAI host and no xAI token reaches a Cursor host; the Cursor plugin never refreshes or writes a Grok-home file; pinned Cursor homes read only their source; the measured legacy Cursor and non-unified Grok shapes keep today's lines and window keys; the shared-pool replacement feeds both the stored snapshot and the quota observations, so Allowance counts the pool once.
+
+## Round 2
+
+Target: remediation diff `d4654301..647803a0`. Same lanes: Grok Build xhigh; Claude Code Opus 5.5 high as the AGY substitute; Codex Sol high on `~/.codex-family` (`~/.codex` at its usage limit until 2026-12-06 02:31).
+
+| Lane | Verdict |
+| --- | --- |
+| 1 Grok | APPROVE, no findings |
+| 2 Opus | APPROVE (5 LOW) |
+| 3 Codex | REQUEST_CHANGES (2 MEDIUM, 1 LOW) |
+
+| ID | Finding | Lanes | Verified evidence | Severity after triage | Disposition |
+| --- | --- | --- | --- | --- | --- |
+| R2-1 | The offline `cli-status --refresh` stores the shared-pool text but records no quota observations, so a stale Grok `weekly` window stays present in Allowance. | 3 (#1) | `cli-status.ts` calls `upsertUsageRecords` only; `recordQuotaFromRefresh` runs only in `runProviderRefresh`. | MEDIUM (unified, server stopped) | Fix: remove the shared-pool call from the offline path (introduced by R1-3). The offline path then stores the plugin output as it did before this branch: a transient double display until the next server refresh, LOW. |
+| R2-2 | The offline CLI builds providers without Settings accounts, so the match can use the default `cursor` snapshot while the WebUI shows another Cursor account. | 3 (#2) | `cli-status.ts` calls `getProviders()` without accounts. | MEDIUM (unified, server stopped) | Same fix as R2-1. |
+| R2-3 | `docs/providers/cursor.md` lacks the short-cycle rule and the spend order; `docs/providers/grok.md` lacks the enabled-Cursor condition. | 2 (#1, #2), 3 (#3) | Read against the code. | LOW | Fix. |
+| R2-4 | A prepaid answer without `spentThisMonthCents` falls back to `individualUsed`; proto3 may mean $0. | 2 (#3) | opscope `cursor.rs:728-762` falls back to the spend-limit block when the prepaid field is absent and notes both sources omit a zero, so they agree. | LOW | No change: the code matches the source. |
+| R2-5 | The R1-4 switch to unified skips the REST request-based fallbacks when `totalPercentUsed` is missing. | 2 (#4) | The switch ran before `hasTotalUsagePercent` was known. | LOW | Fix: switch only when `totalPercentUsed` is present. |
+| R2-6 | Renaming an existing symlinked Cursor duplicate fails after R1-2. | 2 (#5) | `updateProviderAccount` checked duplicates on every edit. | LOW | Fix: check only when the home path changes. |
