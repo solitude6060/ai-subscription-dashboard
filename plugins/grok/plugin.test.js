@@ -229,14 +229,14 @@ describe("grok plugin", () => {
     expect(billingCall.headers.Authorization).toBe("Bearer old-token")
   })
 
-  it("uses the first non-expired token", async () => {
+  it("uses the first non-expired xAI token", async () => {
     const ctx = makeCtx()
     ctx.host.fs.writeText(AUTH_PATH, JSON.stringify({
-      expired: {
+      "https://auth.x.ai::expired": {
         key: "expired-token",
         expires_at: "2026-01-01T00:00:00Z",
       },
-      active: {
+      "https://auth.x.ai::active": {
         key: "active-token",
         email: "active@example.com",
         expires_at: "2026-06-01T00:00:00Z",
@@ -249,6 +249,198 @@ describe("grok plugin", () => {
 
     expect(result.plan).toBe("SuperGrok Heavy")
     expect(ctx.host.http.request.mock.calls[0][0].headers.Authorization).toBe("Bearer active-token")
+  })
+
+  it("reads auth.json from GROK_HOME when that env is set", async () => {
+    const ctx = makeCtx()
+    const home = "/grok-home"
+    ctx.host.env.get.mockImplementation((name) => (name === "GROK_HOME" ? home : null))
+    ctx.host.fs.writeText(home + "/auth.json", JSON.stringify({
+      "https://auth.x.ai::client": {
+        key: "home-token",
+        expires_at: "2026-06-01T00:00:00Z",
+      },
+    }))
+    mockGrokApi(ctx)
+
+    const plugin = await loadPlugin()
+    plugin.probe(ctx)
+
+    const billing = ctx.host.http.request.mock.calls.find((call) => call[0].url === CREDITS_URL)[0]
+    expect(billing.headers.Authorization).toBe("Bearer home-token")
+    expect(ctx.host.env.get).toHaveBeenCalledWith("GROK_HOME")
+  })
+
+  it("refreshes a 1.x GROK_HOME and writes the same auth.json it read", async () => {
+    const ctx = makeCtx()
+    const home = "/grok-home"
+    const authPath = home + "/auth.json"
+    ctx.host.env.get.mockImplementation((name) => (name === "GROK_HOME" ? home : null))
+    ctx.host.fs.writeText(authPath, JSON.stringify({
+      "https://auth.x.ai::client": {
+        key: "expired-token",
+        refresh_token: "refresh-token",
+        oidc_client_id: "client-id",
+        expires_at: "2026-01-01T00:00:00Z",
+      },
+    }))
+    ctx.host.http.request.mockImplementation((req) => {
+      if (req.url === REFRESH_URL) {
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            access_token: "new-token",
+            refresh_token: "new-refresh",
+            expires_in: 3600,
+          }),
+        }
+      }
+      if (req.url === CREDITS_URL) {
+        return { status: 200, bodyText: JSON.stringify(creditsData()) }
+      }
+      if (req.url === SETTINGS_URL) {
+        return {
+          status: 200,
+          bodyText: JSON.stringify({ subscription_tier_display: "SuperGrok Heavy" }),
+        }
+      }
+      return { status: 404, bodyText: "" }
+    })
+
+    const plugin = await loadPlugin()
+    plugin.probe(ctx)
+
+    const billing = ctx.host.http.request.mock.calls.find((call) => call[0].url === CREDITS_URL)[0]
+    expect(billing.headers.Authorization).toBe("Bearer new-token")
+    const authWrites = ctx.host.fs.writeText.mock.calls.filter((call) => call[0] === authPath)
+    expect(authWrites.length).toBeGreaterThan(0)
+    expect(ctx.host.fs.writeText.mock.calls.some((call) => call[0] === AUTH_PATH)).toBe(false)
+    const saved = JSON.parse(authWrites[authWrites.length - 1][1])
+    expect(saved["https://auth.x.ai::client"].key).toBe("new-token")
+  })
+
+  it("skips a leading cursor session and sends the xAI token", async () => {
+    const ctx = makeCtx()
+    ctx.host.fs.writeText(AUTH_PATH, JSON.stringify({
+      "cursor::session": {
+        key: "cursor-token",
+        oidc_issuer: "https://cursor.com",
+        expires_at: "2026-06-01T00:00:00Z",
+      },
+      "https://auth.x.ai::x": {
+        key: "xai-token",
+        oidc_issuer: "https://auth.x.ai",
+        expires_at: "2026-06-01T00:00:00Z",
+      },
+    }))
+    mockGrokApi(ctx)
+
+    const plugin = await loadPlugin()
+    plugin.probe(ctx)
+
+    const billing = ctx.host.http.request.mock.calls.find((call) => call[0].url === CREDITS_URL)[0]
+    expect(billing.headers.Authorization).toBe("Bearer xai-token")
+  })
+
+  it("uses an entry whose oidc_issuer is the xAI issuer", async () => {
+    const ctx = makeCtx()
+    ctx.host.fs.writeText(AUTH_PATH, JSON.stringify({
+      "cursor::session": {
+        key: "cursor-token",
+        oidc_issuer: "https://cursor.com",
+        expires_at: "2026-06-01T00:00:00Z",
+      },
+      account: {
+        key: "issuer-token",
+        oidc_issuer: "https://auth.x.ai",
+        expires_at: "2026-06-01T00:00:00Z",
+      },
+    }))
+    mockGrokApi(ctx)
+
+    const plugin = await loadPlugin()
+    plugin.probe(ctx)
+
+    const billing = ctx.host.http.request.mock.calls.find((call) => call[0].url === CREDITS_URL)[0]
+    expect(billing.headers.Authorization).toBe("Bearer issuer-token")
+  })
+
+  it("uses the xAI entry named by OPENUSAGE_GROK_AUTH_ENTRY", async () => {
+    const ctx = makeCtx()
+    ctx.host.env.get.mockImplementation((name) => (
+      name === "OPENUSAGE_GROK_AUTH_ENTRY" ? "https://auth.x.ai::second" : null
+    ))
+    ctx.host.fs.writeText(AUTH_PATH, JSON.stringify({
+      "https://auth.x.ai::first": {
+        key: "first-token",
+        expires_at: "2026-06-01T00:00:00Z",
+      },
+      "https://auth.x.ai::second": {
+        key: "second-token",
+        expires_at: "2026-06-01T00:00:00Z",
+      },
+    }))
+    mockGrokApi(ctx)
+
+    const plugin = await loadPlugin()
+    plugin.probe(ctx)
+
+    const billing = ctx.host.http.request.mock.calls.find((call) => call[0].url === CREDITS_URL)[0]
+    expect(billing.headers.Authorization).toBe("Bearer second-token")
+  })
+
+  it("throws not logged in when the named Grok auth entry is missing", async () => {
+    const ctx = makeCtx()
+    ctx.host.env.get.mockImplementation((name) => (
+      name === "OPENUSAGE_GROK_AUTH_ENTRY" ? "https://auth.x.ai::missing" : null
+    ))
+    ctx.host.fs.writeText(AUTH_PATH, JSON.stringify({
+      "https://auth.x.ai::first": {
+        key: "first-token",
+        expires_at: "2026-06-01T00:00:00Z",
+      },
+    }))
+    mockGrokApi(ctx)
+
+    const plugin = await loadPlugin()
+    expect(() => plugin.probe(ctx)).toThrow("Grok not logged in. Run `grok login`.")
+  })
+
+  it("does not refresh or write auth.json for an expired token in a 2.x home", async () => {
+    const ctx = makeCtx()
+    writeAuth(ctx, {
+      key: "expired-token",
+      refresh_token: "refresh-token",
+      oidc_client_id: "client-id",
+      expires_at: "2026-01-01T00:00:00Z",
+    })
+    ctx.host.fs.writeText("~/.grok/bin/agent-host", "")
+    ctx.host.fs.writeText.mockClear()
+
+    const plugin = await loadPlugin()
+    expect(() => plugin.probe(ctx)).toThrow("Grok auth expired. Run `grok login` again.")
+    expect(ctx.host.http.request).not.toHaveBeenCalled()
+    expect(ctx.host.fs.writeText).not.toHaveBeenCalled()
+  })
+
+  it("uses a still-valid 2.x token without refreshing or writing", async () => {
+    const ctx = makeCtx()
+    writeAuth(ctx, {
+      key: "soon-token",
+      refresh_token: "refresh-token",
+      expires_at: "2026-02-02T00:04:00Z",
+    })
+    ctx.host.fs.writeText("~/.grok/bin/agent-host", "")
+    ctx.host.fs.writeText.mockClear()
+    mockGrokApi(ctx)
+
+    const plugin = await loadPlugin()
+    plugin.probe(ctx)
+
+    const billing = ctx.host.http.request.mock.calls.find((call) => call[0].url === CREDITS_URL)[0]
+    expect(billing.headers.Authorization).toBe("Bearer soon-token")
+    expect(ctx.host.http.request.mock.calls.some((call) => call[0].url === REFRESH_URL)).toBe(false)
+    expect(ctx.host.fs.writeText).not.toHaveBeenCalled()
   })
 
   it("requests the CLI credits billing endpoint with Grok CLI headers", async () => {

@@ -228,7 +228,7 @@ describe("cursor plugin", () => {
       expect(ctx.host.sqlite.exec).not.toHaveBeenCalled()
     })
 
-    it("does not refresh or write back an expired Cursor CLI token", async () => {
+    it("skips an expired Cursor CLI token with one warning and does not refresh or write it", async () => {
       const ctx = makeCtx()
       const expired = makeJwt({ exp: 1, sub: "google-oauth2|user_cli" })
       encryptedSqlite(ctx)
@@ -236,12 +236,13 @@ describe("cursor plugin", () => {
       ctx.host.http.request.mockReturnValue({ status: 401, bodyText: "{}" })
 
       const plugin = await loadPlugin()
-      expect(() => plugin.probe(ctx)).toThrow("Token expired")
-      expect(usageAuthHeaders(ctx)).toEqual(["Bearer " + expired])
-      expect(requestUrls(ctx).some((url) => url.includes("/oauth/token"))).toBe(false)
+      expect(() => plugin.probe(ctx)).toThrow("Cursor app sign-in is encrypted")
+      expect(ctx.host.http.request).not.toHaveBeenCalled()
       expect(ctx.host.fs.writeText).not.toHaveBeenCalled()
       expect(ctx.host.keychain.writeGenericPassword).not.toHaveBeenCalled()
       expect(ctx.host.sqlite.exec).not.toHaveBeenCalled()
+      const expiredWarns = ctx.host.log.warn.mock.calls.filter((call) => String(call[0]).includes("expired"))
+      expect(expiredWarns).toHaveLength(1)
     })
 
     it("reports an encrypted app sign-in without any request when no CLI auth exists", async () => {
@@ -273,6 +274,12 @@ describe("cursor plugin", () => {
         ctx.host.env.get.mockImplementation((name) => (name === pinVar ? "/tmp/cursor-work" : null))
         encryptedSqlite(ctx)
         seedCliAuth(ctx, makeJwt({ exp: 9999999999, sub: "google-oauth2|user_cli" }))
+        ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+          "cursor::session": {
+            key: makeJwt({ exp: 9999999999, sub: "auth0|grok-home" }),
+            oidc_issuer: "https://cursor.com",
+          },
+        }))
         const exists = vi.spyOn(ctx.host.fs, "exists")
         const readText = vi.spyOn(ctx.host.fs, "readText")
 
@@ -281,8 +288,273 @@ describe("cursor plugin", () => {
         expect(ctx.host.http.request).not.toHaveBeenCalled()
         expect(exists).not.toHaveBeenCalledWith(CLI_AUTH)
         expect(readText).not.toHaveBeenCalledWith(CLI_AUTH)
+        expect(readText).not.toHaveBeenCalledWith("~/.grok/auth.json")
       }
     )
+  })
+
+  describe("legacy CLI file and Grok home auth", () => {
+    const okUsage = {
+      status: 200,
+      bodyText: JSON.stringify({ enabled: true, planUsage: { totalSpend: 1200, limit: 2400 } }),
+    }
+    const futureExp = 9999999999
+
+    const usageCall = (ctx) => ctx.host.http.request.mock.calls.find((call) => (
+      String(call[0].url).includes("GetCurrentPeriodUsage")
+    ))
+
+    const seedEmptySqlite = (ctx) => {
+      ctx.host.sqlite.query.mockReturnValue(JSON.stringify([]))
+    }
+
+    it("reads the legacy CLI auth file under XDG_CONFIG_HOME", async () => {
+      const ctx = makeCtx()
+      const xdgToken = makeJwt({ exp: futureExp, sub: "auth0|xdg" })
+      const defaultToken = makeJwt({ exp: futureExp, sub: "auth0|default-cli" })
+      ctx.host.env.get.mockImplementation((name) => (name === "XDG_CONFIG_HOME" ? "/xdg-home" : null))
+      seedEmptySqlite(ctx)
+      ctx.host.fs.writeText("/xdg-home/cursor/auth.json", JSON.stringify({ accessToken: xdgToken }))
+      ctx.host.fs.writeText("~/.config/cursor/auth.json", JSON.stringify({ accessToken: defaultToken }))
+      ctx.host.http.request.mockReturnValue(okUsage)
+
+      const plugin = await loadPlugin()
+      const result = plugin.probe(ctx)
+
+      expect(result.lines.find((line) => line.label === "Total usage")).toBeTruthy()
+      expect(usageCall(ctx)[0].headers.Authorization).toBe("Bearer " + xdgToken)
+    })
+
+    it("uses a Grok home cursor session after an expired legacy CLI token", async () => {
+      const ctx = makeCtx()
+      const expired = makeJwt({ exp: 1, sub: "auth0|expired-cli" })
+      const cursorToken = makeJwt({ exp: futureExp, sub: "auth0|grok-cursor" })
+      const xaiToken = "xai-token-not-for-cursor"
+      seedEmptySqlite(ctx)
+      ctx.host.fs.writeText("~/.config/cursor/auth.json", JSON.stringify({ accessToken: expired }))
+      ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+        "https://auth.x.ai::x": {
+          key: xaiToken,
+          oidc_issuer: "https://auth.x.ai",
+        },
+      }))
+      ctx.host.fs.writeText("~/.grok-cursor/auth.json", JSON.stringify({
+        "https://auth.x.ai::x": {
+          key: xaiToken,
+          oidc_issuer: "https://auth.x.ai",
+        },
+        "cursor::session": {
+          key: cursorToken,
+          refresh_token: "grok-refresh-not-used",
+          oidc_issuer: "https://cursor.com",
+        },
+      }))
+      ctx.host.fs.writeText.mockClear()
+      const listDir = vi.spyOn(ctx.host.fs, "listDir")
+      ctx.host.http.request.mockReturnValue(okUsage)
+
+      const plugin = await loadPlugin()
+      const result = plugin.probe(ctx)
+
+      expect(result.lines.find((line) => line.label === "Total usage")).toBeTruthy()
+      expect(listDir).toHaveBeenCalledWith("~")
+      expect(listDir.mock.results.some((entry) => (
+        Array.isArray(entry.value) && entry.value.includes(".grok-cursor")
+      ))).toBe(true)
+      const call = usageCall(ctx)[0]
+      expect(call.headers.Authorization).toBe("Bearer " + cursorToken)
+      expect(ctx.host.http.request.mock.calls.some((entry) => (
+        entry[0].headers && entry[0].headers.Authorization === "Bearer " + xaiToken
+      ))).toBe(false)
+      expect(ctx.host.http.request.mock.calls.some((entry) => String(entry[0].url).includes("/oauth/token"))).toBe(false)
+      expect(ctx.host.fs.writeText.mock.calls.filter((entry) => String(entry[0]).includes(".grok"))).toEqual([])
+      expect(ctx.host.sqlite.exec).not.toHaveBeenCalled()
+      expect(ctx.host.keychain.writeGenericPassword).not.toHaveBeenCalled()
+      const expiredWarns = ctx.host.log.warn.mock.calls.filter((entry) => String(entry[0]).includes("expired"))
+      expect(expiredWarns).toHaveLength(1)
+    })
+
+    it("ignores an xAI entry in a Grok home", async () => {
+      const ctx = makeCtx()
+      seedEmptySqlite(ctx)
+      ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+        "https://auth.x.ai::x": {
+          key: makeJwt({ exp: futureExp, sub: "auth0|xai-only" }),
+          oidc_issuer: "https://auth.x.ai",
+        },
+      }))
+
+      const plugin = await loadPlugin()
+      expect(() => plugin.probe(ctx)).toThrow("Not logged in")
+      expect(ctx.host.http.request).not.toHaveBeenCalled()
+    })
+
+    it("uses a Grok home entry selected by the Cursor issuer", async () => {
+      const ctx = makeCtx()
+      const cursorToken = makeJwt({ exp: futureExp, sub: "auth0|issuer" })
+      seedEmptySqlite(ctx)
+      ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+        "https://auth.x.ai::x": {
+          key: "xai-token-not-for-cursor",
+          oidc_issuer: "https://auth.x.ai",
+        },
+        session: {
+          key: cursorToken,
+          oidc_issuer: "https://cursor.com",
+        },
+      }))
+      ctx.host.http.request.mockReturnValue(okUsage)
+
+      const plugin = await loadPlugin()
+      plugin.probe(ctx)
+
+      expect(usageCall(ctx)[0].headers.Authorization).toBe("Bearer " + cursorToken)
+    })
+
+    it("reads GROK_HOME before ~/.grok and does not read the same home twice", async () => {
+      const ctx = makeCtx()
+      const homeToken = makeJwt({ exp: futureExp, sub: "auth0|grok-env" })
+      const laterToken = makeJwt({ exp: futureExp, sub: "auth0|dot-grok" })
+      ctx.host.env.get.mockImplementation((name) => (name === "GROK_HOME" ? "~/.grok-cursor" : null))
+      seedEmptySqlite(ctx)
+      ctx.host.fs.writeText("~/.grok-cursor/auth.json", JSON.stringify({
+        "cursor::session": { key: homeToken, oidc_issuer: "https://cursor.com" },
+      }))
+      ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+        "cursor::session": { key: laterToken, oidc_issuer: "https://cursor.com" },
+      }))
+      const readText = vi.spyOn(ctx.host.fs, "readText")
+      ctx.host.http.request.mockReturnValue(okUsage)
+
+      const plugin = await loadPlugin()
+      plugin.probe(ctx)
+
+      expect(usageCall(ctx)[0].headers.Authorization).toBe("Bearer " + homeToken)
+      expect(readText.mock.calls.filter((call) => call[0] === "~/.grok-cursor/auth.json")).toHaveLength(1)
+    })
+
+    it("does not read a Grok home again when the scan lists the same path", async () => {
+      const ctx = makeCtx()
+      const laterToken = makeJwt({ exp: futureExp, sub: "auth0|grok-z" })
+      ctx.host.env.get.mockImplementation((name) => (name === "GROK_HOME" ? "~/.grok-cursor" : null))
+      seedEmptySqlite(ctx)
+      ctx.host.fs.writeText("~/.grok-cursor/auth.json", JSON.stringify({
+        "https://auth.x.ai::x": { key: "xai-token-not-for-cursor", oidc_issuer: "https://auth.x.ai" },
+      }))
+      ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+        "https://auth.x.ai::x": { key: "xai-token-not-for-cursor", oidc_issuer: "https://auth.x.ai" },
+      }))
+      ctx.host.fs.writeText("~/.grok-z/auth.json", JSON.stringify({
+        "cursor::session": { key: laterToken, oidc_issuer: "https://cursor.com" },
+      }))
+      const readText = vi.spyOn(ctx.host.fs, "readText")
+      ctx.host.http.request.mockReturnValue(okUsage)
+
+      const plugin = await loadPlugin()
+      plugin.probe(ctx)
+
+      expect(usageCall(ctx)[0].headers.Authorization).toBe("Bearer " + laterToken)
+      expect(readText.mock.calls.filter((call) => call[0] === "~/.grok-cursor/auth.json")).toHaveLength(1)
+      expect(readText.mock.calls.filter((call) => call[0] === "~/.grok/auth.json")).toHaveLength(1)
+    })
+
+    it("tries other ~/.grok* homes in name order", async () => {
+      const ctx = makeCtx()
+      const firstToken = makeJwt({ exp: futureExp, sub: "auth0|grok-a" })
+      const secondToken = makeJwt({ exp: futureExp, sub: "auth0|grok-b" })
+      seedEmptySqlite(ctx)
+      ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+        "https://auth.x.ai::x": { key: "xai-token-not-for-cursor", oidc_issuer: "https://auth.x.ai" },
+      }))
+      ctx.host.fs.writeText("~/.grok-b/auth.json", JSON.stringify({
+        "cursor::session": { key: secondToken, oidc_issuer: "https://cursor.com" },
+      }))
+      ctx.host.fs.writeText("~/.grok-a/auth.json", JSON.stringify({
+        "cursor::session": { key: firstToken, oidc_issuer: "https://cursor.com" },
+      }))
+      ctx.host.http.request.mockReturnValue(okUsage)
+
+      const plugin = await loadPlugin()
+      plugin.probe(ctx)
+
+      expect(usageCall(ctx)[0].headers.Authorization).toBe("Bearer " + firstToken)
+    })
+
+    it("reads only OPENUSAGE_CURSOR_GROK_HOME when that home is pinned", async () => {
+      const ctx = makeCtx()
+      const pinnedToken = makeJwt({ exp: futureExp, sub: "auth0|pinned-grok" })
+      const sqliteToken = makeJwt({ exp: futureExp, sub: "auth0|sqlite" })
+      ctx.host.env.get.mockImplementation((name) => (
+        name === "OPENUSAGE_CURSOR_GROK_HOME" ? "/pinned/grok-home" : null
+      ))
+      ctx.host.sqlite.query.mockImplementation(() => JSON.stringify([{ value: sqliteToken }]))
+      ctx.host.keychain.readGenericPassword.mockReturnValue("keychain-access-token")
+      ctx.host.fs.writeText("/pinned/grok-home/auth.json", JSON.stringify({
+        "https://auth.x.ai::x": { key: "xai-token-not-for-cursor", oidc_issuer: "https://auth.x.ai" },
+        "cursor::session": {
+          key: pinnedToken,
+          refresh_token: "not-used",
+          oidc_issuer: "https://cursor.com",
+        },
+      }))
+      ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+        "cursor::session": {
+          key: makeJwt({ exp: futureExp, sub: "auth0|other-grok" }),
+          oidc_issuer: "https://cursor.com",
+        },
+      }))
+      ctx.host.fs.writeText("~/.config/cursor/auth.json", JSON.stringify({
+        accessToken: makeJwt({ exp: futureExp, sub: "auth0|cli" }),
+      }))
+      ctx.host.fs.writeText.mockClear()
+      const listDir = vi.spyOn(ctx.host.fs, "listDir")
+      ctx.host.http.request.mockReturnValue(okUsage)
+
+      const plugin = await loadPlugin()
+      plugin.probe(ctx)
+
+      expect(usageCall(ctx)[0].headers.Authorization).toBe("Bearer " + pinnedToken)
+      expect(ctx.host.sqlite.query).not.toHaveBeenCalled()
+      expect(ctx.host.keychain.readGenericPassword).not.toHaveBeenCalled()
+      expect(listDir).not.toHaveBeenCalled()
+      expect(ctx.host.http.request.mock.calls.some((entry) => String(entry[0].url).includes("/oauth/token"))).toBe(false)
+      expect(ctx.host.fs.writeText.mock.calls.filter((entry) => String(entry[0]).includes(".grok"))).toEqual([])
+      expect(ctx.host.fs.writeText).not.toHaveBeenCalled()
+    })
+
+    it("reads only OPENUSAGE_CURSOR_CLI_CONFIG_DIR/auth.json when that directory is pinned", async () => {
+      const ctx = makeCtx()
+      const pinnedToken = makeJwt({ exp: futureExp, sub: "auth0|pinned-cli" })
+      const sqliteToken = makeJwt({ exp: futureExp, sub: "auth0|sqlite" })
+      ctx.host.env.get.mockImplementation((name) => (
+        name === "OPENUSAGE_CURSOR_CLI_CONFIG_DIR" ? "/pinned/cli" : null
+      ))
+      ctx.host.sqlite.query.mockImplementation(() => JSON.stringify([{ value: sqliteToken }]))
+      ctx.host.keychain.readGenericPassword.mockReturnValue("keychain-access-token")
+      ctx.host.fs.writeText("/pinned/cli/auth.json", JSON.stringify({ accessToken: pinnedToken, refreshToken: "cli-refresh" }))
+      ctx.host.fs.writeText("~/.config/cursor/auth.json", JSON.stringify({
+        accessToken: makeJwt({ exp: futureExp, sub: "auth0|default-cli" }),
+      }))
+      ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+        "cursor::session": {
+          key: makeJwt({ exp: futureExp, sub: "auth0|grok" }),
+          oidc_issuer: "https://cursor.com",
+        },
+      }))
+      const readText = vi.spyOn(ctx.host.fs, "readText")
+      ctx.host.http.request.mockReturnValue(okUsage)
+
+      const plugin = await loadPlugin()
+      plugin.probe(ctx)
+
+      expect(usageCall(ctx)[0].headers.Authorization).toBe("Bearer " + pinnedToken)
+      expect(ctx.host.sqlite.query).not.toHaveBeenCalled()
+      expect(ctx.host.keychain.readGenericPassword).not.toHaveBeenCalled()
+      expect(readText).toHaveBeenCalledWith("/pinned/cli/auth.json")
+      expect(readText).not.toHaveBeenCalledWith("~/.config/cursor/auth.json")
+      expect(readText).not.toHaveBeenCalledWith("~/.grok/auth.json")
+      expect(ctx.host.http.request.mock.calls.some((entry) => String(entry[0].url).includes("/oauth/token"))).toBe(false)
+    })
   })
 
   it("refreshes keychain access token and persists to keychain source", async () => {
