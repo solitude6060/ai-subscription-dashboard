@@ -7,6 +7,7 @@ import {
   applyProviderHomeEnv,
   antigravityCliOauthPath,
   detectProviderAccounts,
+  listMultiAccountCapabilities,
   looksLikeAntigravityCliHome,
 } from "../src/account-detect";
 
@@ -387,5 +388,14 @@ describe("detectCursorHomes real path", () => {
         env: { OPENUSAGE_CURSOR_CONFIG_DIR: link },
       }).map((item) => item.homePath),
     ).toEqual([cursorConfig]);
+  });
+});
+
+describe("multi-account capability names", () => {
+  test("names the cursor account capability", () => {
+    const cursor = listMultiAccountCapabilities().find((item) => item.providerId === "cursor");
+
+    expect(cursor?.name).toBe("Grok Build (Cursor account)");
+    expect(cursor?.homeLabel).toBe("Cursor Config Dir");
   });
 });

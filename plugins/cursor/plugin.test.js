@@ -10,6 +10,30 @@ const loadPlugin = async () => {
   return globalThis.__openusage_plugin
 }
 
+async function probeCursorPlan(planInfo) {
+  const ctx = makeCtx()
+  ctx.host.sqlite.query.mockReturnValue(JSON.stringify([{ value: "token" }]))
+  ctx.host.http.request.mockImplementation((opts) => {
+    const url = String(opts.url)
+    if (url.includes("GetCurrentPeriodUsage")) {
+      return {
+        status: 200,
+        bodyText: JSON.stringify({
+          enabled: true,
+          planUsage: { totalSpend: 1200, limit: 2400, totalPercentUsed: 50 },
+          billingCycleEnd: "1775234693029",
+        }),
+      }
+    }
+    if (url.includes("GetPlanInfo")) {
+      return { status: 200, bodyText: JSON.stringify({ planInfo }) }
+    }
+    return { status: 200, bodyText: "{}" }
+  })
+  const plugin = await loadPlugin()
+  return plugin.probe(ctx)
+}
+
 function makeJwt(payload) {
   const jwtPayload = Buffer.from(JSON.stringify(payload), "utf8")
     .toString("base64")
@@ -952,6 +976,29 @@ describe("cursor plugin", () => {
     const result = plugin.probe(ctx)
     expect(result.plan).toBeTruthy()
     expect(result.lines.find((line) => line.label === "Total usage")).toBeTruthy()
+  })
+
+  it("appends Monthly when includedUsagePeriod is INCLUDED_USAGE_PERIOD_MONTHLY", async () => {
+    const result = await probeCursorPlan({
+      planName: "Ultra",
+      includedUsagePeriod: "INCLUDED_USAGE_PERIOD_MONTHLY",
+    })
+    expect(result.plan).toBe("Ultra · Monthly")
+    expect(result.lines.find((line) => line.label === "Total usage")).toBeTruthy()
+    expect(result.lines.every((line) => !String(line.label).includes("Monthly"))).toBe(true)
+  })
+
+  it("leaves the plan unchanged when includedUsagePeriod is absent", async () => {
+    const result = await probeCursorPlan({ planName: "Ultra" })
+    expect(result.plan).toBe("Ultra")
+  })
+
+  it("leaves the plan unchanged for any other includedUsagePeriod", async () => {
+    const result = await probeCursorPlan({
+      planName: "Ultra",
+      includedUsagePeriod: "INCLUDED_USAGE_PERIOD_WEEKLY",
+    })
+    expect(result.plan).toBe("Ultra")
   })
 
   it("omits plan badge for blank plan names", async () => {

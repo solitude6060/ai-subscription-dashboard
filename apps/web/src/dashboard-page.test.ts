@@ -294,7 +294,8 @@ describe("Dashboard card order", () => {
   test("appends new cards by name", () => {
     const groups = groupProviderCards([member("grok", []), member("cursor", [])]);
 
-    expect(orderCardGroups([], groups)).toEqual(["cursor", "grok"]);
+    // "Grok (xAI account)" sorts before "Grok Build (Cursor account)".
+    expect(orderCardGroups([], groups)).toEqual(["grok", "cursor"]);
   });
 });
 
