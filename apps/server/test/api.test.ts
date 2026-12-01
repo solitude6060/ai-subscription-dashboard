@@ -946,4 +946,41 @@ describe("WebUI API", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  test("lets an existing symlinked cursor duplicate be renamed when its home path is unchanged", async () => {
+    const root = mkdtempSync(join(tmpdir(), "openusage-account-homes-"));
+    const cursorReal = join(root, "cursor-real");
+    const cursorLink = join(root, "cursor-link");
+    mkdirSync(cursorReal);
+    symlinkSync(cursorReal, cursorLink);
+    try {
+      await storage.upsertProviderAccount({
+        id: "cursor:real",
+        providerId: "cursor",
+        label: "Cursor · Real",
+        homePath: cursorReal,
+        enabled: true,
+        sortOrder: 0,
+      });
+      await storage.upsertProviderAccount({
+        id: "cursor:link",
+        providerId: "cursor",
+        label: "Cursor · Link",
+        homePath: cursorLink,
+        enabled: true,
+        sortOrder: 1,
+      });
+
+      const response = await handleRequest(new Request("http://127.0.0.1:6736/api/provider-accounts/cursor%3Alink", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ label: "Cursor · Renamed" }),
+      }));
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(body.account.label).toBe("Cursor · Renamed");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

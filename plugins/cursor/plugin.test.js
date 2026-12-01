@@ -3453,6 +3453,34 @@ describe("cursor plan shape", () => {
     expect(monthly.lines.some((line) => line.label === "Weekly Pool")).toBe(false)
   })
 
+  it("keeps the request-based fallback when GetPlanInfo fails on a short cycle without totalPercentUsed", async () => {
+    const ctx = makeCtx()
+    const token = makeJwt({ exp: 9999999999, sub: "auth0|fixture" })
+    ctx.host.sqlite.query.mockReturnValue(JSON.stringify([{ value: token }]))
+    ctx.host.http.request.mockImplementation((opts) => {
+      const url = String(opts.url)
+      if (url.includes("GetPlanInfo")) return { status: 500, bodyText: "" }
+      if (url.includes("GetCurrentPeriodUsage")) {
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            enabled: true,
+            billingCycleStart: String(unifiedStartMs),
+            billingCycleEnd: String(cycleEndMs),
+          }),
+        }
+      }
+      return { status: 200, bodyText: "{}" }
+    })
+    const plugin = await loadPlugin()
+    try {
+      plugin.probe(ctx)
+    } catch {
+      // The REST fallback may report its own unavailability; only the path taken matters here.
+    }
+    expect(requested(ctx, "cursor.com/api/usage")).toBe(true)
+  })
+
   it("uses prepaid spentThisMonthCents for additional usage and requests prepaid billing once", async () => {
     const { ctx, result } = await probeShape({
       isMerged: true,
