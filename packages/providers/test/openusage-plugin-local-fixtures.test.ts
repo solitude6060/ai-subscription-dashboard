@@ -217,16 +217,16 @@ describe("OpenUsagePluginProvider original local plugin fixtures", () => {
 
   test("adapts Grok spend tiles from sessions and ignores the CLI unified log", async () => {
     await withIsolatedHome(async (home) => {
-      writeJson(join(home, ".grok/auth.json"), {
+      const now = new Date(2026, 5, 10, 12);
+      const ts = new Date(2026, 5, 10, 10).toISOString();
+      const grokHome = join(home, "custom-grok");
+      writeJson(join(grokHome, "auth.json"), {
         "https://auth.x.ai::client": {
           key: "grok-token",
           email: "user@example.com",
           expires_at: "2099-01-01T00:00:00Z",
         },
       });
-      const now = new Date(2026, 5, 10, 12);
-      const ts = new Date(2026, 5, 10, 10).toISOString();
-      const grokHome = join(home, "custom-grok");
       mkdirSync(join(grokHome, "sessions/a/b"), { recursive: true });
       writeJson(join(grokHome, "sessions/a/b/updates.jsonl"), {
         timestamp: ts,

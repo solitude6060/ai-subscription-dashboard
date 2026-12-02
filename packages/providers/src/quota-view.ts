@@ -88,6 +88,7 @@ export function buildQuotaWindowViews(
       view.providerId === providerId && view.modelTotals.length > 0,
     );
     const chosen = candidates.find((view) => view.windowKey === "weekly")
+      ?? candidates.find((view) => view.windowKey === "cursor:weekly-pool")
       ?? candidates.find((view) => view.windowKey === "cursor:total-usage")
       ?? candidates.slice().sort((left, right) => (right.periodMs ?? 0) - (left.periodMs ?? 0))[0];
     if (chosen) breakdownKey.set(providerId, chosen.windowKey);

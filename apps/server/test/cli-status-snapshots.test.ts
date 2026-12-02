@@ -115,3 +115,24 @@ test("prints no update time when the only refresh failed", async () => {
   expect(out).toContain("341.98 compute units");
   expect(out).not.toContain("Updated");
 });
+
+test("names the grok and cursor cards", async () => {
+  const storage = new SqliteStorage();
+  await storage.init();
+  await storage.upsertUsageRecords([
+    record("grok-snapshot", "grok", "2026-11-25T02:00:00.000Z", {
+      plan: "SuperGrok",
+      lines: [{ type: "text", label: "Weekly", value: "10%" }],
+    }),
+    record("cursor-snapshot", "cursor", "2026-11-25T02:00:00.000Z", {
+      plan: "Ultra",
+      lines: [{ type: "text", label: "Total usage", value: "10%" }],
+    }),
+  ]);
+  storage.close();
+
+  const out = await runStatus();
+
+  expect(out).toContain("Grok (xAI account)");
+  expect(out).toContain("Grok Build (Cursor account)");
+});

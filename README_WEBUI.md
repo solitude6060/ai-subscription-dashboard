@@ -15,10 +15,10 @@ A dashboard progress line shows a pace forecast under the reset label when the c
 - Claude Code via the original OpenUsage plugin adapter — optional **Provider Accounts** for multiple `CLAUDE_CONFIG_DIR` homes
 - Codex CLI via the original OpenUsage plugin adapter — session/weekly/review usage, plus **reset-credit expiry**: each banked reset credit's exact expiry date and a live countdown, color-coded by urgency (red = expires today, amber = within 3 days, grey = plenty of time); optional **Provider Accounts** for multiple `CODEX_HOME` homes
 - [Google Colab](docs/providers/colab.md) via the Colab CLI — compute-unit balance, usage rate, estimated time left, and active sessions
-- Cursor via the original OpenUsage plugin adapter — optional **Provider Accounts** for multiple Cursor config homes
+- Grok Build (Cursor account) via the original OpenUsage plugin adapter — optional **Provider Accounts** for multiple Cursor config homes
 - Devin via the original OpenUsage plugin adapter
 - Factory / Droid via the original OpenUsage plugin adapter
-- Grok Build via the original OpenUsage plugin adapter — weekly shared pool, plan, pay-as-you-go cap, and card spend and Tokens-page totals from Grok CLI session transcripts
+- Grok (xAI account) via the original OpenUsage plugin adapter — weekly shared pool, plan, pay-as-you-go cap, and card spend and Tokens-page totals from Grok CLI session transcripts
 - GitHub Copilot via the original OpenUsage plugin adapter
 - JetBrains AI Assistant via the original OpenUsage plugin adapter
 - Kimi via the original OpenUsage plugin adapter
@@ -36,6 +36,8 @@ A dashboard progress line shows a pace forecast under the reset label when the c
   compact M/B totals, deterministic model-family grouping, and exact expanded values; populated
   from Claude/Codex local usage, complete Cursor usage-event refreshes, and Grok Build
   CLI session transcripts
+
+Cursor was renamed Grok Build on 2026-11-30. The card named `Grok Build (Cursor account)` reads the Cursor account and `Grok (xAI account)` reads the xAI account, and both keep their history.
 
 Pi session usage is included under the existing Claude and Codex providers; it has no
 separate provider card.
@@ -214,11 +216,11 @@ Install and sign in to `google-colab-cli` on the machine and OS account that run
 
 The dashboard accepts comma thousands separators in CLI values. The usage rate and active assignment count must have no sign. Hours left appear for a non-negative balance, a positive rate, and a finite estimate.
 
-## Grok Build Notes
+## Grok (xAI account) Notes
 
-Grok Build uses the original `plugins/grok/plugin.js` adapter. Sign in with `grok login`. The plugin reads `~/.grok/auth.json` (expanded from the process `HOME`). `$GROK_HOME` is used for session transcripts, not for `auth.json`.
+Grok Build uses the original `plugins/grok/plugin.js` adapter. Sign in with `grok login`. `auth.json` follows `$GROK_HOME` when that variable is set, and is `~/.grok/auth.json` otherwise. A home with `bin/agent-host` is read only. `$GROK_HOME` also selects session transcripts.
 
-Dashboard weekly pool and pay-as-you-go come from the Grok CLI billing API. Card spend tiles (Today / Yesterday / Last 30 Days) and the Tokens page share completed turns in `~/.grok/sessions/**/updates.jsonl` (`turn_completed` / `modelUsage`) after a successful Grok refresh. The capped `unified.jsonl` debug log is not used. Costs come from the CLI's recorded cost; turns without a cost contribute tokens and $0. A period with no recorded costs shows tokens only, and a period with no tokens is omitted. Tokens are input plus output, without adding reasoning again. Today and Yesterday use the server's local days, Last 30 Days covers the rolling 30 × 24 hours ending at refresh time, and Tokens-page Grok days remain UTC. Copied events count once per `eventId` and model. Child, resumed, and forked sessions are included. Cursor-billed Grok stays under Cursor.
+Dashboard weekly pool and pay-as-you-go come from the Grok CLI billing API. Card spend tiles (Today / Yesterday / Last 30 Days) and the Tokens page share completed turns in `~/.grok/sessions/**/updates.jsonl` (`turn_completed` / `modelUsage`) after a successful Grok refresh. The capped `unified.jsonl` debug log is not used. Costs come from the CLI's recorded cost; turns without a cost contribute tokens and $0. A period with no recorded costs shows tokens only, and a period with no tokens is omitted. Tokens are input plus output, without adding reasoning again. Today and Yesterday use the server's local days, Last 30 Days covers the rolling 30 × 24 hours ending at refresh time, and Tokens-page Grok days remain UTC. Copied events count once per `eventId` and model. Child, resumed, and forked sessions are included. Cursor-billed Grok stays under Grok Build (Cursor account).
 
 ## GitHub Copilot Notes
 

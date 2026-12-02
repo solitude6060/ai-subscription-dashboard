@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
@@ -90,6 +90,67 @@ function cursorStateDb(configDir: string): string {
   return join(configDir, "User", "globalStorage", "state.vscdb");
 }
 
+function cursorAuthRecord(homePath: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(readFileSync(join(homePath, "auth.json"), "utf8")) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function cursorEntryIssuer(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  return (value as { oidc_issuer?: unknown }).oidc_issuer;
+}
+
+function isCursorSignInEntry(key: string, value: unknown): boolean {
+  if (key.startsWith("https://auth.x.ai::")) return false;
+  if (cursorEntryIssuer(value) === "https://auth.x.ai") return false;
+  if (key.startsWith("cursor::")) return true;
+  return cursorEntryIssuer(value) === "https://cursor.com";
+}
+
+function cursorHomeEnvName(homePath: string): string {
+  if (existsSync(join(homePath, "bin", "agent-host"))) return "OPENUSAGE_CURSOR_GROK_HOME";
+  const auth = cursorAuthRecord(homePath);
+  if (auth && Object.entries(auth).some(([key, value]) => isCursorSignInEntry(key, value))) {
+    return "OPENUSAGE_CURSOR_GROK_HOME";
+  }
+  if (typeof auth?.accessToken === "string" && !existsSync(cursorStateDb(homePath))) {
+    return "OPENUSAGE_CURSOR_CLI_CONFIG_DIR";
+  }
+  return "OPENUSAGE_CURSOR_CONFIG_DIR";
+}
+
+function clearCursorHomeEnv(providerEnv: NodeJS.ProcessEnv): void {
+  delete providerEnv.OPENUSAGE_CURSOR_CONFIG_DIR;
+  delete providerEnv.OPENUSAGE_CURSOR_CLI_CONFIG_DIR;
+  delete providerEnv.OPENUSAGE_CURSOR_GROK_HOME;
+  delete providerEnv.OPENUSAGE_CURSOR_STATE_DB;
+}
+
+function cursorRealPath(homePath: string): string {
+  try {
+    return realpathSync(homePath);
+  } catch {
+    return homePath;
+  }
+}
+
+function dedupeCursorHomes(candidates: AccountHomeCandidate[]): AccountHomeCandidate[] {
+  const seen = new Set<string>();
+  const kept: AccountHomeCandidate[] = [];
+  for (const candidate of candidates) {
+    const realPath = cursorRealPath(candidate.homePath);
+    if (seen.has(realPath)) continue;
+    seen.add(realPath);
+    kept.push(candidate);
+  }
+  return kept;
+}
+
 function antigravityStateHasOAuth(configDir: string): boolean {
   const dbPath = cursorStateDb(configDir);
   if (!existsSync(dbPath)) return false;
@@ -157,13 +218,13 @@ function detectCursorHomes(options: {
     pushUnique(candidates, expandHome(envHome, homeDir), "Cursor · Config Dir");
   }
 
-  return candidates
+  return dedupeCursorHomes(candidates
     .map((candidate) => ({
       providerId: "cursor" as const,
       ...candidate,
       hasAuth: existsSync(cursorStateDb(candidate.homePath)),
     }))
-    .filter((candidate) => candidate.hasAuth);
+    .filter((candidate) => candidate.hasAuth));
 }
 
 export function antigravityCliOauthPath(homePath: string): string {
@@ -317,9 +378,9 @@ export function applyProviderHomeEnv(
     return;
   }
   if (providerId === "cursor") {
-    providerEnv.OPENUSAGE_CURSOR_CONFIG_DIR = homePath;
-    // Account homePath is a config root; an ambient STATE_DB must not override it.
-    delete providerEnv.OPENUSAGE_CURSOR_STATE_DB;
+    const selected = cursorHomeEnvName(homePath);
+    clearCursorHomeEnv(providerEnv);
+    providerEnv[selected] = homePath;
     return;
   }
   providerEnv[homeEnvForProvider(providerId)] = homePath;

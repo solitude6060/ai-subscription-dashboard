@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 import {
@@ -99,6 +100,16 @@ export function normalizeHomePath(homePath: string, homeDir = homedir()): string
   return resolve(homeDir, trimmed);
 }
 
+function accountHomeKey(providerId: string, homePath: string): string {
+  const normalized = normalizeHomePath(homePath);
+  if (providerId !== "cursor") return normalized;
+  try {
+    return realpathSync(normalized);
+  } catch {
+    return normalized;
+  }
+}
+
 export async function createProviderAccount(
   storage: SqliteStorage,
   body: {
@@ -121,7 +132,7 @@ export async function createProviderAccount(
   const homePath = normalizeHomePath(homePathRaw);
   const existing = await storage.listProviderAccounts(providerId);
   if (
-    existing.some((account) => normalizeHomePath(account.homePath) === homePath)
+    existing.some((account) => accountHomeKey(providerId, account.homePath) === accountHomeKey(providerId, homePath))
   ) {
     throw new Error("An account with this home path already exists for this provider");
   }
@@ -176,7 +187,10 @@ export async function updateProviderAccount(
   const others = (await storage.listProviderAccounts(existing.providerId)).filter(
     (account) => account.id !== id,
   );
-  if (others.some((account) => normalizeHomePath(account.homePath) === next.homePath)) {
+  if (
+    next.homePath !== existing.homePath
+    && others.some((account) => accountHomeKey(existing.providerId, account.homePath) === accountHomeKey(existing.providerId, next.homePath))
+  ) {
     throw new Error("An account with this home path already exists for this provider");
   }
 

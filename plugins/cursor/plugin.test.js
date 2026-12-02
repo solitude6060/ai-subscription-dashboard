@@ -10,6 +10,30 @@ const loadPlugin = async () => {
   return globalThis.__openusage_plugin
 }
 
+async function probeCursorPlan(planInfo) {
+  const ctx = makeCtx()
+  ctx.host.sqlite.query.mockReturnValue(JSON.stringify([{ value: "token" }]))
+  ctx.host.http.request.mockImplementation((opts) => {
+    const url = String(opts.url)
+    if (url.includes("GetCurrentPeriodUsage")) {
+      return {
+        status: 200,
+        bodyText: JSON.stringify({
+          enabled: true,
+          planUsage: { totalSpend: 1200, limit: 2400, totalPercentUsed: 50 },
+          billingCycleEnd: "1775234693029",
+        }),
+      }
+    }
+    if (url.includes("GetPlanInfo")) {
+      return { status: 200, bodyText: JSON.stringify({ planInfo }) }
+    }
+    return { status: 200, bodyText: "{}" }
+  })
+  const plugin = await loadPlugin()
+  return plugin.probe(ctx)
+}
+
 function makeJwt(payload) {
   const jwtPayload = Buffer.from(JSON.stringify(payload), "utf8")
     .toString("base64")
@@ -228,7 +252,7 @@ describe("cursor plugin", () => {
       expect(ctx.host.sqlite.exec).not.toHaveBeenCalled()
     })
 
-    it("does not refresh or write back an expired Cursor CLI token", async () => {
+    it("skips an expired Cursor CLI token with one warning and does not refresh or write it", async () => {
       const ctx = makeCtx()
       const expired = makeJwt({ exp: 1, sub: "google-oauth2|user_cli" })
       encryptedSqlite(ctx)
@@ -236,12 +260,13 @@ describe("cursor plugin", () => {
       ctx.host.http.request.mockReturnValue({ status: 401, bodyText: "{}" })
 
       const plugin = await loadPlugin()
-      expect(() => plugin.probe(ctx)).toThrow("Token expired")
-      expect(usageAuthHeaders(ctx)).toEqual(["Bearer " + expired])
-      expect(requestUrls(ctx).some((url) => url.includes("/oauth/token"))).toBe(false)
+      expect(() => plugin.probe(ctx)).toThrow("Cursor app sign-in is encrypted")
+      expect(ctx.host.http.request).not.toHaveBeenCalled()
       expect(ctx.host.fs.writeText).not.toHaveBeenCalled()
       expect(ctx.host.keychain.writeGenericPassword).not.toHaveBeenCalled()
       expect(ctx.host.sqlite.exec).not.toHaveBeenCalled()
+      const expiredWarns = ctx.host.log.warn.mock.calls.filter((call) => String(call[0]).includes("expired"))
+      expect(expiredWarns).toHaveLength(1)
     })
 
     it("reports an encrypted app sign-in without any request when no CLI auth exists", async () => {
@@ -273,6 +298,12 @@ describe("cursor plugin", () => {
         ctx.host.env.get.mockImplementation((name) => (name === pinVar ? "/tmp/cursor-work" : null))
         encryptedSqlite(ctx)
         seedCliAuth(ctx, makeJwt({ exp: 9999999999, sub: "google-oauth2|user_cli" }))
+        ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+          "cursor::session": {
+            key: makeJwt({ exp: 9999999999, sub: "auth0|grok-home" }),
+            oidc_issuer: "https://cursor.com",
+          },
+        }))
         const exists = vi.spyOn(ctx.host.fs, "exists")
         const readText = vi.spyOn(ctx.host.fs, "readText")
 
@@ -281,8 +312,289 @@ describe("cursor plugin", () => {
         expect(ctx.host.http.request).not.toHaveBeenCalled()
         expect(exists).not.toHaveBeenCalledWith(CLI_AUTH)
         expect(readText).not.toHaveBeenCalledWith(CLI_AUTH)
+        expect(readText).not.toHaveBeenCalledWith("~/.grok/auth.json")
       }
     )
+  })
+
+  describe("legacy CLI file and Grok home auth", () => {
+    const okUsage = {
+      status: 200,
+      bodyText: JSON.stringify({ enabled: true, planUsage: { totalSpend: 1200, limit: 2400 } }),
+    }
+    const futureExp = 9999999999
+
+    const usageCall = (ctx) => ctx.host.http.request.mock.calls.find((call) => (
+      String(call[0].url).includes("GetCurrentPeriodUsage")
+    ))
+
+    const seedEmptySqlite = (ctx) => {
+      ctx.host.sqlite.query.mockReturnValue(JSON.stringify([]))
+    }
+
+    it("reads the legacy CLI auth file under XDG_CONFIG_HOME", async () => {
+      const ctx = makeCtx()
+      const xdgToken = makeJwt({ exp: futureExp, sub: "auth0|xdg" })
+      const defaultToken = makeJwt({ exp: futureExp, sub: "auth0|default-cli" })
+      ctx.host.env.get.mockImplementation((name) => (name === "XDG_CONFIG_HOME" ? "/xdg-home" : null))
+      seedEmptySqlite(ctx)
+      ctx.host.fs.writeText("/xdg-home/cursor/auth.json", JSON.stringify({ accessToken: xdgToken }))
+      ctx.host.fs.writeText("~/.config/cursor/auth.json", JSON.stringify({ accessToken: defaultToken }))
+      ctx.host.http.request.mockReturnValue(okUsage)
+
+      const plugin = await loadPlugin()
+      const result = plugin.probe(ctx)
+
+      expect(result.lines.find((line) => line.label === "Total usage")).toBeTruthy()
+      expect(usageCall(ctx)[0].headers.Authorization).toBe("Bearer " + xdgToken)
+    })
+
+    it("uses a Grok home cursor session after an expired legacy CLI token", async () => {
+      const ctx = makeCtx()
+      const expired = makeJwt({ exp: 1, sub: "auth0|expired-cli" })
+      const cursorToken = makeJwt({ exp: futureExp, sub: "auth0|grok-cursor" })
+      const xaiToken = "xai-token-not-for-cursor"
+      seedEmptySqlite(ctx)
+      ctx.host.fs.writeText("~/.config/cursor/auth.json", JSON.stringify({ accessToken: expired }))
+      ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+        "https://auth.x.ai::x": {
+          key: xaiToken,
+          oidc_issuer: "https://auth.x.ai",
+        },
+      }))
+      ctx.host.fs.writeText("~/.grok-cursor/auth.json", JSON.stringify({
+        "https://auth.x.ai::x": {
+          key: xaiToken,
+          oidc_issuer: "https://auth.x.ai",
+        },
+        "cursor::session": {
+          key: cursorToken,
+          refresh_token: "grok-refresh-not-used",
+          oidc_issuer: "https://cursor.com",
+        },
+      }))
+      ctx.host.fs.writeText.mockClear()
+      const listDir = vi.spyOn(ctx.host.fs, "listDir")
+      ctx.host.http.request.mockReturnValue(okUsage)
+
+      const plugin = await loadPlugin()
+      const result = plugin.probe(ctx)
+
+      expect(result.lines.find((line) => line.label === "Total usage")).toBeTruthy()
+      expect(listDir).toHaveBeenCalledWith("~")
+      expect(listDir.mock.results.some((entry) => (
+        Array.isArray(entry.value) && entry.value.includes(".grok-cursor")
+      ))).toBe(true)
+      const call = usageCall(ctx)[0]
+      expect(call.headers.Authorization).toBe("Bearer " + cursorToken)
+      expect(ctx.host.http.request.mock.calls.some((entry) => (
+        entry[0].headers && entry[0].headers.Authorization === "Bearer " + xaiToken
+      ))).toBe(false)
+      expect(ctx.host.http.request.mock.calls.some((entry) => String(entry[0].url).includes("/oauth/token"))).toBe(false)
+      expect(ctx.host.fs.writeText.mock.calls.filter((entry) => String(entry[0]).includes(".grok"))).toEqual([])
+      expect(ctx.host.sqlite.exec).not.toHaveBeenCalled()
+      expect(ctx.host.keychain.writeGenericPassword).not.toHaveBeenCalled()
+      const expiredWarns = ctx.host.log.warn.mock.calls.filter((entry) => String(entry[0]).includes("expired"))
+      expect(expiredWarns).toHaveLength(1)
+    })
+
+    it("ignores an xAI entry in a Grok home", async () => {
+      const ctx = makeCtx()
+      seedEmptySqlite(ctx)
+      ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+        "https://auth.x.ai::x": {
+          key: makeJwt({ exp: futureExp, sub: "auth0|xai-only" }),
+          oidc_issuer: "https://auth.x.ai",
+        },
+      }))
+
+      const plugin = await loadPlugin()
+      expect(() => plugin.probe(ctx)).toThrow("Not logged in")
+      expect(ctx.host.http.request).not.toHaveBeenCalled()
+    })
+
+    it("uses a Grok home entry selected by the Cursor issuer", async () => {
+      const ctx = makeCtx()
+      const cursorToken = makeJwt({ exp: futureExp, sub: "auth0|issuer" })
+      seedEmptySqlite(ctx)
+      ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+        "https://auth.x.ai::x": {
+          key: "xai-token-not-for-cursor",
+          oidc_issuer: "https://auth.x.ai",
+        },
+        session: {
+          key: cursorToken,
+          oidc_issuer: "https://cursor.com",
+        },
+      }))
+      ctx.host.http.request.mockReturnValue(okUsage)
+
+      const plugin = await loadPlugin()
+      plugin.probe(ctx)
+
+      expect(usageCall(ctx)[0].headers.Authorization).toBe("Bearer " + cursorToken)
+    })
+
+    it("does not use an xAI-prefixed entry when its issuer is Cursor", async () => {
+      const ctx = makeCtx()
+      const conflictToken = makeJwt({ exp: futureExp, sub: "auth0|conflict" })
+      seedEmptySqlite(ctx)
+      ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+        "https://auth.x.ai::x": {
+          key: conflictToken,
+          oidc_issuer: "https://cursor.com",
+        },
+      }))
+
+      const plugin = await loadPlugin()
+      expect(() => plugin.probe(ctx)).toThrow("Not logged in")
+      expect(ctx.host.http.request).not.toHaveBeenCalled()
+    })
+
+    it("reads GROK_HOME before ~/.grok and does not read the same home twice", async () => {
+      const ctx = makeCtx()
+      const homeToken = makeJwt({ exp: futureExp, sub: "auth0|grok-env" })
+      const laterToken = makeJwt({ exp: futureExp, sub: "auth0|dot-grok" })
+      ctx.host.env.get.mockImplementation((name) => (name === "GROK_HOME" ? "~/.grok-cursor" : null))
+      seedEmptySqlite(ctx)
+      ctx.host.fs.writeText("~/.grok-cursor/auth.json", JSON.stringify({
+        "cursor::session": { key: homeToken, oidc_issuer: "https://cursor.com" },
+      }))
+      ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+        "cursor::session": { key: laterToken, oidc_issuer: "https://cursor.com" },
+      }))
+      const readText = vi.spyOn(ctx.host.fs, "readText")
+      ctx.host.http.request.mockReturnValue(okUsage)
+
+      const plugin = await loadPlugin()
+      plugin.probe(ctx)
+
+      expect(usageCall(ctx)[0].headers.Authorization).toBe("Bearer " + homeToken)
+      expect(readText.mock.calls.filter((call) => call[0] === "~/.grok-cursor/auth.json")).toHaveLength(1)
+    })
+
+    it("does not read a Grok home again when the scan lists the same path", async () => {
+      const ctx = makeCtx()
+      const laterToken = makeJwt({ exp: futureExp, sub: "auth0|grok-z" })
+      ctx.host.env.get.mockImplementation((name) => (name === "GROK_HOME" ? "~/.grok-cursor" : null))
+      seedEmptySqlite(ctx)
+      ctx.host.fs.writeText("~/.grok-cursor/auth.json", JSON.stringify({
+        "https://auth.x.ai::x": { key: "xai-token-not-for-cursor", oidc_issuer: "https://auth.x.ai" },
+      }))
+      ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+        "https://auth.x.ai::x": { key: "xai-token-not-for-cursor", oidc_issuer: "https://auth.x.ai" },
+      }))
+      ctx.host.fs.writeText("~/.grok-z/auth.json", JSON.stringify({
+        "cursor::session": { key: laterToken, oidc_issuer: "https://cursor.com" },
+      }))
+      const readText = vi.spyOn(ctx.host.fs, "readText")
+      ctx.host.http.request.mockReturnValue(okUsage)
+
+      const plugin = await loadPlugin()
+      plugin.probe(ctx)
+
+      expect(usageCall(ctx)[0].headers.Authorization).toBe("Bearer " + laterToken)
+      expect(readText.mock.calls.filter((call) => call[0] === "~/.grok-cursor/auth.json")).toHaveLength(1)
+      expect(readText.mock.calls.filter((call) => call[0] === "~/.grok/auth.json")).toHaveLength(1)
+    })
+
+    it("tries other ~/.grok* homes in name order", async () => {
+      const ctx = makeCtx()
+      const firstToken = makeJwt({ exp: futureExp, sub: "auth0|grok-a" })
+      const secondToken = makeJwt({ exp: futureExp, sub: "auth0|grok-b" })
+      seedEmptySqlite(ctx)
+      ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+        "https://auth.x.ai::x": { key: "xai-token-not-for-cursor", oidc_issuer: "https://auth.x.ai" },
+      }))
+      ctx.host.fs.writeText("~/.grok-b/auth.json", JSON.stringify({
+        "cursor::session": { key: secondToken, oidc_issuer: "https://cursor.com" },
+      }))
+      ctx.host.fs.writeText("~/.grok-a/auth.json", JSON.stringify({
+        "cursor::session": { key: firstToken, oidc_issuer: "https://cursor.com" },
+      }))
+      ctx.host.http.request.mockReturnValue(okUsage)
+
+      const plugin = await loadPlugin()
+      plugin.probe(ctx)
+
+      expect(usageCall(ctx)[0].headers.Authorization).toBe("Bearer " + firstToken)
+    })
+
+    it("reads only OPENUSAGE_CURSOR_GROK_HOME when that home is pinned", async () => {
+      const ctx = makeCtx()
+      const pinnedToken = makeJwt({ exp: futureExp, sub: "auth0|pinned-grok" })
+      const sqliteToken = makeJwt({ exp: futureExp, sub: "auth0|sqlite" })
+      ctx.host.env.get.mockImplementation((name) => (
+        name === "OPENUSAGE_CURSOR_GROK_HOME" ? "/pinned/grok-home" : null
+      ))
+      ctx.host.sqlite.query.mockImplementation(() => JSON.stringify([{ value: sqliteToken }]))
+      ctx.host.keychain.readGenericPassword.mockReturnValue("keychain-access-token")
+      ctx.host.fs.writeText("/pinned/grok-home/auth.json", JSON.stringify({
+        "https://auth.x.ai::x": { key: "xai-token-not-for-cursor", oidc_issuer: "https://auth.x.ai" },
+        "cursor::session": {
+          key: pinnedToken,
+          refresh_token: "not-used",
+          oidc_issuer: "https://cursor.com",
+        },
+      }))
+      ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+        "cursor::session": {
+          key: makeJwt({ exp: futureExp, sub: "auth0|other-grok" }),
+          oidc_issuer: "https://cursor.com",
+        },
+      }))
+      ctx.host.fs.writeText("~/.config/cursor/auth.json", JSON.stringify({
+        accessToken: makeJwt({ exp: futureExp, sub: "auth0|cli" }),
+      }))
+      ctx.host.fs.writeText.mockClear()
+      const listDir = vi.spyOn(ctx.host.fs, "listDir")
+      ctx.host.http.request.mockReturnValue(okUsage)
+
+      const plugin = await loadPlugin()
+      plugin.probe(ctx)
+
+      expect(usageCall(ctx)[0].headers.Authorization).toBe("Bearer " + pinnedToken)
+      expect(ctx.host.sqlite.query).not.toHaveBeenCalled()
+      expect(ctx.host.keychain.readGenericPassword).not.toHaveBeenCalled()
+      expect(listDir).not.toHaveBeenCalled()
+      expect(ctx.host.http.request.mock.calls.some((entry) => String(entry[0].url).includes("/oauth/token"))).toBe(false)
+      expect(ctx.host.fs.writeText.mock.calls.filter((entry) => String(entry[0]).includes(".grok"))).toEqual([])
+      expect(ctx.host.fs.writeText).not.toHaveBeenCalled()
+    })
+
+    it("reads only OPENUSAGE_CURSOR_CLI_CONFIG_DIR/auth.json when that directory is pinned", async () => {
+      const ctx = makeCtx()
+      const pinnedToken = makeJwt({ exp: futureExp, sub: "auth0|pinned-cli" })
+      const sqliteToken = makeJwt({ exp: futureExp, sub: "auth0|sqlite" })
+      ctx.host.env.get.mockImplementation((name) => (
+        name === "OPENUSAGE_CURSOR_CLI_CONFIG_DIR" ? "/pinned/cli" : null
+      ))
+      ctx.host.sqlite.query.mockImplementation(() => JSON.stringify([{ value: sqliteToken }]))
+      ctx.host.keychain.readGenericPassword.mockReturnValue("keychain-access-token")
+      ctx.host.fs.writeText("/pinned/cli/auth.json", JSON.stringify({ accessToken: pinnedToken, refreshToken: "cli-refresh" }))
+      ctx.host.fs.writeText("~/.config/cursor/auth.json", JSON.stringify({
+        accessToken: makeJwt({ exp: futureExp, sub: "auth0|default-cli" }),
+      }))
+      ctx.host.fs.writeText("~/.grok/auth.json", JSON.stringify({
+        "cursor::session": {
+          key: makeJwt({ exp: futureExp, sub: "auth0|grok" }),
+          oidc_issuer: "https://cursor.com",
+        },
+      }))
+      const readText = vi.spyOn(ctx.host.fs, "readText")
+      ctx.host.http.request.mockReturnValue(okUsage)
+
+      const plugin = await loadPlugin()
+      plugin.probe(ctx)
+
+      expect(usageCall(ctx)[0].headers.Authorization).toBe("Bearer " + pinnedToken)
+      expect(ctx.host.sqlite.query).not.toHaveBeenCalled()
+      expect(ctx.host.keychain.readGenericPassword).not.toHaveBeenCalled()
+      expect(readText).toHaveBeenCalledWith("/pinned/cli/auth.json")
+      expect(readText).not.toHaveBeenCalledWith("~/.config/cursor/auth.json")
+      expect(readText).not.toHaveBeenCalledWith("~/.grok/auth.json")
+      expect(ctx.host.http.request.mock.calls.some((entry) => String(entry[0].url).includes("/oauth/token"))).toBe(false)
+    })
   })
 
   it("refreshes keychain access token and persists to keychain source", async () => {
@@ -680,6 +992,29 @@ describe("cursor plugin", () => {
     const result = plugin.probe(ctx)
     expect(result.plan).toBeTruthy()
     expect(result.lines.find((line) => line.label === "Total usage")).toBeTruthy()
+  })
+
+  it("appends Monthly when includedUsagePeriod is INCLUDED_USAGE_PERIOD_MONTHLY", async () => {
+    const result = await probeCursorPlan({
+      planName: "Ultra",
+      includedUsagePeriod: "INCLUDED_USAGE_PERIOD_MONTHLY",
+    })
+    expect(result.plan).toBe("Ultra · Monthly")
+    expect(result.lines.find((line) => line.label === "Total usage")).toBeTruthy()
+    expect(result.lines.every((line) => !String(line.label).includes("Monthly"))).toBe(true)
+  })
+
+  it("leaves the plan unchanged when includedUsagePeriod is absent", async () => {
+    const result = await probeCursorPlan({ planName: "Ultra" })
+    expect(result.plan).toBe("Ultra")
+  })
+
+  it("leaves the plan unchanged for any other includedUsagePeriod", async () => {
+    const result = await probeCursorPlan({
+      planName: "Ultra",
+      includedUsagePeriod: "INCLUDED_USAGE_PERIOD_QUARTERLY",
+    })
+    expect(result.plan).toBe("Ultra")
   })
 
   it("omits plan badge for blank plan names", async () => {
@@ -2816,5 +3151,365 @@ describe("cursor usage event ranges", () => {
     const result = plugin.probe(ctx)
 
     expect(lineValue(result, "Events Note")).toBe("Partial sample (incomplete fetch)")
+  })
+})
+
+describe("cursor plan shape", () => {
+  const cycleEndMs = Date.parse("2026-12-15T00:00:00.000Z")
+  const legacyStartMs = Date.parse("2026-11-15T00:00:00.000Z")
+  const unifiedStartMs = Date.parse("2026-12-08T00:00:00.000Z")
+  const legacyPeriodMs = cycleEndMs - legacyStartMs
+  const unifiedPeriodMs = cycleEndMs - unifiedStartMs
+  const resetsAt = "2026-12-15T00:00:00.000Z"
+
+  beforeEach(() => {
+    delete globalThis.__openusage_plugin
+    vi.resetModules()
+  })
+
+  function legacyUsage() {
+    return {
+      enabled: true,
+      billingCycleStart: String(legacyStartMs),
+      billingCycleEnd: String(cycleEndMs),
+      planUsage: {
+        limit: 40000,
+        totalSpend: 23222,
+        includedSpend: 20000,
+        remaining: 20000,
+        autoPercentUsed: 10,
+        apiPercentUsed: 20,
+        totalPercentUsed: 15.48,
+      },
+      spendLimitUsage: { limitType: "user" },
+    }
+  }
+
+  function legacyLines() {
+    const period = {
+      resetsAt,
+      periodDurationMs: legacyPeriodMs,
+    }
+    return [
+      {
+        type: "progress",
+        label: "Total usage",
+        used: 15.48,
+        limit: 100,
+        format: { kind: "percent" },
+        ...period,
+        limitValue: 400,
+        limitUnit: "usd",
+        usedValue: 232.22,
+      },
+      { type: "text", label: "Included Spend", value: "$200.00 of $400.00" },
+      {
+        type: "progress",
+        label: "Auto usage",
+        used: 10,
+        limit: 100,
+        format: { kind: "percent" },
+        ...period,
+      },
+      {
+        type: "progress",
+        label: "API usage",
+        used: 20,
+        limit: 100,
+        format: { kind: "percent" },
+        ...period,
+      },
+    ]
+  }
+
+  async function probeShape(planBody, usage, extra) {
+    const ctx = makeCtx()
+    const token = makeJwt({ exp: 9999999999, sub: "auth0|fixture" })
+    ctx.host.sqlite.query.mockReturnValue(JSON.stringify([{ value: token }]))
+    ctx.host.http.request.mockImplementation((opts) => {
+      const url = String(opts.url)
+      if (extra) {
+        const custom = extra(url, opts)
+        if (custom) return custom
+      }
+      if (url.includes("GetCurrentPeriodUsage")) {
+        return { status: 200, bodyText: JSON.stringify(usage) }
+      }
+      if (url.includes("GetPlanInfo")) {
+        return { status: 200, bodyText: JSON.stringify(planBody) }
+      }
+      return { status: 200, bodyText: "{}" }
+    })
+    const plugin = await loadPlugin()
+    return { ctx, result: plugin.probe(ctx) }
+  }
+
+  function requested(ctx, name) {
+    return ctx.host.http.request.mock.calls.some((call) => String(call[0].url).includes(name))
+  }
+
+  it("keeps today's lines for a measured legacy monthly account and skips unified endpoints", async () => {
+    const { ctx, result } = await probeShape({
+      planInfo: {
+        planName: "Ultra",
+        includedUsagePeriod: "INCLUDED_USAGE_PERIOD_MONTHLY",
+        billingCycleEnd: String(cycleEndMs),
+        price: "$200/mo",
+        planOwner: "user",
+      },
+    }, legacyUsage())
+
+    expect(result.plan).toBe("Ultra · Monthly")
+    expect(result.lines).toEqual(legacyLines())
+    expect(requested(ctx, "GetUserPrepaidBilling")).toBe(false)
+    expect(requested(ctx, "GetHardLimit")).toBe(false)
+  })
+
+  it("shows one Weekly Pool, prepaid credit, and No limit on a unified account", async () => {
+    const { ctx, result } = await probeShape({
+      isMerged: true,
+      planInfo: {
+        planName: "Ultra",
+        includedUsagePeriod: "INCLUDED_USAGE_PERIOD_WEEKLY",
+        billingCycleEnd: String(cycleEndMs),
+        price: "$200/mo",
+        planOwner: "user",
+      },
+    }, {
+      enabled: true,
+      billingCycleStart: String(unifiedStartMs),
+      billingCycleEnd: String(cycleEndMs),
+      planUsage: {
+        totalPercentUsed: 40,
+        autoPercentUsed: 10,
+        apiPercentUsed: 20,
+      },
+      spendLimitUsage: { limitType: "user" },
+    }, (url) => {
+      if (url.includes("GetUserPrepaidBilling")) {
+        return {
+          status: 200,
+          bodyText: JSON.stringify({ fundedCents: 8000, availableCents: 3000 }),
+        }
+      }
+      if (url.includes("GetHardLimit")) {
+        return { status: 200, bodyText: JSON.stringify({ hardLimit: 2147483647 }) }
+      }
+      return null
+    })
+
+    expect(result.plan).toBe("Ultra · Weekly")
+    expect(result.lines).toEqual([
+      {
+        type: "progress",
+        label: "Weekly Pool",
+        used: 40,
+        limit: 100,
+        format: { kind: "percent" },
+        resetsAt,
+        periodDurationMs: unifiedPeriodMs,
+      },
+      {
+        type: "progress",
+        label: "Prepaid Credit",
+        used: 50,
+        limit: 80,
+        format: { kind: "dollars" },
+      },
+      { type: "text", label: "Additional Usage", value: "No limit" },
+    ])
+    expect(result.lines.some((line) => line.label === "Total usage" || line.label === "Auto usage" || line.label === "API usage" || line.label === "Included Spend")).toBe(false)
+    expect(JSON.stringify(result)).not.toContain("2147483647")
+    const prepaid = ctx.host.http.request.mock.calls.find((call) => String(call[0].url).includes("GetUserPrepaidBilling"))
+    const hard = ctx.host.http.request.mock.calls.find((call) => String(call[0].url).includes("GetHardLimit"))
+    expect(prepaid[0].method).toBe("POST")
+    expect(prepaid[0].bodyText).toBe("{}")
+    expect(hard[0].bodyText).toBe("{}")
+  })
+
+  it("shows additional usage as dollars spent against a finite hard limit", async () => {
+    const { result } = await probeShape({
+      isMerged: true,
+      planInfo: {
+        planName: "Ultra",
+        includedUsagePeriod: "INCLUDED_USAGE_PERIOD_WEEKLY",
+      },
+    }, {
+      enabled: true,
+      billingCycleStart: String(unifiedStartMs),
+      billingCycleEnd: String(cycleEndMs),
+      planUsage: { totalPercentUsed: 40 },
+      spendLimitUsage: { individualUsed: 2500, limitType: "user" },
+    }, (url) => {
+      if (url.includes("GetUserPrepaidBilling")) return { status: 200, bodyText: "{}" }
+      if (url.includes("GetHardLimit")) {
+        return { status: 200, bodyText: JSON.stringify({ hardLimit: 100 }) }
+      }
+      return null
+    })
+
+    expect(result.lines.find((line) => line.label === "Additional Usage")).toEqual({
+      type: "progress",
+      label: "Additional Usage",
+      used: 25,
+      limit: 100,
+      format: { kind: "dollars" },
+    })
+  })
+
+  it("shows Additional Usage Off when usage-based spend is disabled", async () => {
+    const { result } = await probeShape({
+      isMerged: true,
+      planInfo: { planName: "Ultra", includedUsagePeriod: "INCLUDED_USAGE_PERIOD_WEEKLY" },
+    }, {
+      enabled: true,
+      billingCycleStart: String(unifiedStartMs),
+      billingCycleEnd: String(cycleEndMs),
+      planUsage: { totalPercentUsed: 40 },
+      spendLimitUsage: { individualUsed: 2500 },
+    }, (url) => {
+      if (url.includes("GetUserPrepaidBilling")) return { status: 200, bodyText: "{}" }
+      if (url.includes("GetHardLimit")) {
+        return { status: 200, bodyText: JSON.stringify({ noUsageBasedAllowed: true, hardLimit: 100 }) }
+      }
+      return null
+    })
+
+    expect(result.lines.find((line) => line.label === "Additional Usage")).toEqual({
+      type: "text",
+      label: "Additional Usage",
+      value: "Off",
+    })
+  })
+
+  it("keeps today's lines for an unrecognised period and warns once", async () => {
+    const { ctx, result } = await probeShape({
+      planInfo: {
+        planName: "Ultra",
+        includedUsagePeriod: "INCLUDED_USAGE_PERIOD_QUARTERLY",
+        billingCycleEnd: String(cycleEndMs),
+        price: "$200/mo",
+        planOwner: "user",
+      },
+    }, legacyUsage())
+
+    expect(result.plan).toBe("Ultra")
+    expect(result.lines).toEqual(legacyLines())
+    expect(requested(ctx, "GetUserPrepaidBilling")).toBe(false)
+    expect(requested(ctx, "GetHardLimit")).toBe(false)
+    expect(ctx.host.log.warn).toHaveBeenCalledTimes(1)
+    expect(ctx.host.log.warn).toHaveBeenCalledWith(
+      "unrecognised cursor plan shape: isMerged=absent includedUsagePeriod=INCLUDED_USAGE_PERIOD_QUARTERLY",
+    )
+  })
+
+  it("still shows the weekly pool when prepaid billing fails", async () => {
+    const { ctx, result } = await probeShape({
+      isMerged: true,
+      planInfo: { planName: "Ultra", includedUsagePeriod: "INCLUDED_USAGE_PERIOD_WEEKLY" },
+    }, {
+      enabled: true,
+      billingCycleStart: String(unifiedStartMs),
+      billingCycleEnd: String(cycleEndMs),
+      planUsage: { totalPercentUsed: 40 },
+    }, (url) => {
+      if (url.includes("GetUserPrepaidBilling")) throw new Error("prepaid down")
+      if (url.includes("GetHardLimit")) return { status: 200, bodyText: "{}" }
+      return null
+    })
+
+    expect(result.lines.find((line) => line.label === "Weekly Pool").used).toBe(40)
+    expect(result.lines.find((line) => line.label === "Prepaid Credit")).toBeUndefined()
+    expect(ctx.host.log.warn).toHaveBeenCalled()
+    expect(ctx.host.log.warn.mock.calls.some((call) => String(call[0]).toLowerCase().includes("prepaid"))).toBe(true)
+  })
+
+  it("classifies a failed GetPlanInfo with a cycle of at most 8 days as unified and keeps a monthly cycle on today's lines", async () => {
+    const sevenDayUsage = {
+      enabled: true,
+      billingCycleStart: String(unifiedStartMs),
+      billingCycleEnd: String(cycleEndMs),
+      planUsage: { totalPercentUsed: 40 },
+    }
+    const planFailed = (url) => {
+      if (url.includes("GetPlanInfo")) return { status: 500, bodyText: "" }
+      return null
+    }
+
+    const { result: weekly } = await probeShape(null, sevenDayUsage, planFailed)
+    expect(weekly.lines.find((line) => line.label === "Weekly Pool")).toEqual({
+      type: "progress",
+      label: "Weekly Pool",
+      used: 40,
+      limit: 100,
+      format: { kind: "percent" },
+      resetsAt,
+      periodDurationMs: unifiedPeriodMs,
+    })
+    expect(weekly.lines.some((line) => line.label === "Total usage")).toBe(false)
+
+    const { result: monthly } = await probeShape(null, legacyUsage(), planFailed)
+    expect(monthly.lines).toEqual(legacyLines())
+    expect(monthly.lines.some((line) => line.label === "Weekly Pool")).toBe(false)
+  })
+
+  it("keeps the request-based fallback when GetPlanInfo fails on a short cycle without totalPercentUsed", async () => {
+    const ctx = makeCtx()
+    const token = makeJwt({ exp: 9999999999, sub: "auth0|fixture" })
+    ctx.host.sqlite.query.mockReturnValue(JSON.stringify([{ value: token }]))
+    ctx.host.http.request.mockImplementation((opts) => {
+      const url = String(opts.url)
+      if (url.includes("GetPlanInfo")) return { status: 500, bodyText: "" }
+      if (url.includes("GetCurrentPeriodUsage")) {
+        return {
+          status: 200,
+          bodyText: JSON.stringify({
+            enabled: true,
+            billingCycleStart: String(unifiedStartMs),
+            billingCycleEnd: String(cycleEndMs),
+          }),
+        }
+      }
+      return { status: 200, bodyText: "{}" }
+    })
+    const plugin = await loadPlugin()
+    try {
+      plugin.probe(ctx)
+    } catch {
+      // The REST fallback may report its own unavailability; only the path taken matters here.
+    }
+    expect(requested(ctx, "cursor.com/api/usage")).toBe(true)
+  })
+
+  it("uses prepaid spentThisMonthCents for additional usage and requests prepaid billing once", async () => {
+    const { ctx, result } = await probeShape({
+      isMerged: true,
+      planInfo: { planName: "Ultra", includedUsagePeriod: "INCLUDED_USAGE_PERIOD_WEEKLY" },
+    }, {
+      enabled: true,
+      billingCycleStart: String(unifiedStartMs),
+      billingCycleEnd: String(cycleEndMs),
+      planUsage: { totalPercentUsed: 40 },
+    }, (url) => {
+      if (url.includes("GetUserPrepaidBilling")) {
+        return { status: 200, bodyText: JSON.stringify({ spentThisMonthCents: "350" }) }
+      }
+      if (url.includes("GetHardLimit")) {
+        return { status: 200, bodyText: JSON.stringify({ hardLimit: 100 }) }
+      }
+      return null
+    })
+
+    expect(result.lines.find((line) => line.label === "Additional Usage")).toEqual({
+      type: "progress",
+      label: "Additional Usage",
+      used: 3.5,
+      limit: 100,
+      format: { kind: "dollars" },
+    })
+    const prepaidCalls = ctx.host.http.request.mock.calls.filter((call) => (
+      String(call[0].url).includes("GetUserPrepaidBilling")
+    ))
+    expect(prepaidCalls).toHaveLength(1)
   })
 })

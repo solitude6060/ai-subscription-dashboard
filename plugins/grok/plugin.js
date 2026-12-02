@@ -1,5 +1,4 @@
 (function () {
-  const AUTH_PATH = "~/.grok/auth.json"
   const CREDITS_URL = "https://cli-chat-proxy.grok.com/v1/billing?format=credits"
   const SETTINGS_URL = "https://cli-chat-proxy.grok.com/v1/settings"
   const REFRESH_URL = "https://auth.x.ai/oauth2/token"
@@ -75,7 +74,51 @@
     return ctx.util.parseDateMs(ctx.nowIso) || Date.now()
   }
 
-  function refreshAuth(ctx, auth, entryKey, entry) {
+  function readEnvText(ctx, name) {
+    if (!ctx.host.env || typeof ctx.host.env.get !== "function") return null
+    try {
+      const value = ctx.host.env.get(name)
+      if (typeof value !== "string") return null
+      const trimmed = value.trim()
+      return trimmed || null
+    } catch (e) {
+      ctx.host.log.warn(name + " read failed: " + String(e))
+      return null
+    }
+  }
+
+  function joinPath(base, relativePath) {
+    const root = String(base || "").replace(/\/+$/, "")
+    const rel = String(relativePath || "").replace(/^\/+/, "")
+    if (!root) return rel
+    if (!rel) return root
+    return root + "/" + rel
+  }
+
+  function grokAuthHome(ctx) {
+    return readEnvText(ctx, "GROK_HOME") || "~/.grok"
+  }
+
+  function grokAuthPath(ctx) {
+    return joinPath(grokAuthHome(ctx), "auth.json")
+  }
+
+  function isGrok2Home(ctx) {
+    return ctx.host.fs.exists(joinPath(grokAuthHome(ctx), "bin/agent-host"))
+  }
+
+  function isXaiEntry(entryKey, entry) {
+    if (String(entryKey).indexOf("cursor::") === 0) return false
+    if (entry && entry.oidc_issuer === "https://cursor.com") return false
+    if (String(entryKey).indexOf("https://auth.x.ai::") === 0) return true
+    return !!(entry && entry.oidc_issuer === "https://auth.x.ai")
+  }
+
+  function refreshAuth(ctx, auth, entryKey, entry, authPath) {
+    if (isGrok2Home(ctx)) {
+      ctx.host.log.warn("Grok refresh skipped: home is owned by Grok Build 2.x")
+      return null
+    }
     const refreshToken = readRefreshToken(entry)
     if (!refreshToken) {
       ctx.host.log.warn("refresh skipped: no refresh token")
@@ -130,7 +173,7 @@
       entry.expires_at = new Date(expiresAtMs).toISOString()
 
       try {
-        ctx.host.fs.writeText(AUTH_PATH, JSON.stringify(auth, null, 2))
+        ctx.host.fs.writeText(authPath || grokAuthPath(ctx), JSON.stringify(auth, null, 2))
         ctx.host.log.info("Grok auth refresh succeeded, token persisted")
       } catch (e) {
         ctx.host.log.warn("Grok auth refresh succeeded but failed to save auth: " + String(e))
@@ -145,31 +188,46 @@
   }
 
   function loadAuth(ctx) {
-    const auth = readJson(ctx, AUTH_PATH)
+    const authPath = grokAuthPath(ctx)
+    const auth = readJson(ctx, authPath)
     if (!auth || typeof auth !== "object") {
       throw "Grok not logged in. Run `grok login`."
     }
 
+    const named = readEnvText(ctx, "OPENUSAGE_GROK_AUTH_ENTRY")
+    if (named && !Object.prototype.hasOwnProperty.call(auth, named)) {
+      throw "Grok not logged in. Run `grok login`."
+    }
+
+    const ownedBy2x = isGrok2Home(ctx)
     const currentMs = nowMs(ctx)
     let expiredCandidate = false
-    const keys = Object.keys(auth)
+    const keys = named ? [named] : Object.keys(auth)
     for (let i = 0; i < keys.length; i++) {
       const entryKey = keys[i]
       const entry = auth[entryKey]
       if (!entry || typeof entry !== "object") continue
+      if (!isXaiEntry(entryKey, entry)) continue
       const token = typeof entry.key === "string" ? entry.key.trim() : ""
       if (!token) continue
+      if (ownedBy2x) {
+        if (isExpired(ctx, entry, token, currentMs)) {
+          expiredCandidate = true
+          continue
+        }
+        return { auth, entryKey, entry, token, authPath }
+      }
       if (needsRefresh(ctx, entry, token, currentMs)) {
-        const refreshed = refreshAuth(ctx, auth, entryKey, entry)
-        if (refreshed) return { auth, entryKey, entry, token: refreshed }
+        const refreshed = refreshAuth(ctx, auth, entryKey, entry, authPath)
+        if (refreshed) return { auth, entryKey, entry, token: refreshed, authPath }
         if (!isExpired(ctx, entry, token, currentMs)) {
           ctx.host.log.warn("Grok refresh failed, trying existing access token")
-          return { auth, entryKey, entry, token }
+          return { auth, entryKey, entry, token, authPath }
         }
         expiredCandidate = true
         continue
       }
-      return { auth, entryKey, entry, token }
+      return { auth, entryKey, entry, token, authPath }
     }
 
     if (expiredCandidate) {
@@ -270,25 +328,43 @@
       failChanged(ctx, "invalid currentPeriod dates")
     }
 
-    let usedPercent
+    const unified = hasGrokBotProduct(config)
+    let usedPercent = null
+    let hasUsagePercent = false
     if ("creditUsagePercent" in config) {
       usedPercent = readFiniteNumber(config.creditUsagePercent)
       if (usedPercent === null) {
         failChanged(ctx, "invalid creditUsagePercent")
       }
-    } else {
+      hasUsagePercent = true
+    } else if (!unified) {
+      // proto3 omits a zero value, so an account on its own plan has used 0%.
+      // A unified answer omits the field altogether, so its usage is unknown.
       usedPercent = 0
+      hasUsagePercent = true
     }
 
     const onDemandCapUnits = readOnDemandCap(ctx, config)
 
     return {
       periodType,
-      usedPercent: clampPercent(usedPercent),
+      hasUsagePercent,
+      usedPercent: hasUsagePercent ? clampPercent(usedPercent) : null,
       resetsAt,
       periodDurationMs: Math.round(endMs - startMs),
       onDemandCapUnits,
+      unified,
     }
+  }
+
+  function hasGrokBotProduct(config) {
+    const products = config && config.productUsage
+    if (!Array.isArray(products)) return false
+    for (let i = 0; i < products.length; i++) {
+      const entry = products[i]
+      if (entry && typeof entry === "object" && entry.product === "GrokBot") return true
+    }
+    return false
   }
 
   function fetchPlanName(ctx, token) {
@@ -318,14 +394,14 @@
     const billingResp = ctx.util.retryOnceOnAuth({
       request: (token) => fetchBillingResponse(ctx, token || auth.token),
       refresh: () => {
-        const refreshed = refreshAuth(ctx, auth.auth, auth.entryKey, auth.entry)
+        const refreshed = refreshAuth(ctx, auth.auth, auth.entryKey, auth.entry, auth.authPath)
         if (refreshed) auth.token = refreshed
         return refreshed
       },
     })
     const credits = parseCreditsConfig(ctx, parseBilling(ctx, billingResp))
     const lines = []
-    if (credits.periodType === WEEKLY_PERIOD_TYPE) {
+    if (credits.periodType === WEEKLY_PERIOD_TYPE && credits.hasUsagePercent) {
       lines.push(ctx.line.progress({
         label: "Weekly",
         used: credits.usedPercent,
@@ -340,6 +416,12 @@
       text: credits.onDemandCapUnits > 0 ? String(credits.onDemandCapUnits) + " cap" : "Disabled",
       color: credits.onDemandCapUnits > 0 ? "#22c55e" : "#a3a3a3",
     }))
+    if (credits.unified) {
+      lines.push(ctx.line.badge({
+        label: "Billing",
+        text: "Unified Plan",
+      }))
+    }
 
     return { plan: fetchPlanName(ctx, auth.token), lines }
   }

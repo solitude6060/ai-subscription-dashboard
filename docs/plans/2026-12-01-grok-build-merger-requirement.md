@@ -159,3 +159,12 @@ Commands were run with Cursor CLI 2026.11.22 and 2026.12.01 and Grok CLI 1.0.96.
 - Grok CLI 1.x stays on 1.x with `channel = "stable"` and `build = "legacy"` under `[cli]` in `~/.grok/config.toml`.
 
 Consequence for item 3: one machine can hold a legacy Grok CLI sign-in in `~/.grok` and a unified CLI sign-in in a second `GROK_HOME`. The Grok provider therefore needs more than one home, which makes Grok a multi-account provider.
+
+## Measured 2026-12-02 (Linux, owner's live accounts, not unified)
+
+Recorded in `docs/plans/2026-12-02-grok-build-merger.md`, which supersedes the detection rules above where they differ:
+
+- Open question 1 (Linux): a Grok Build 2.x Cursor-account sign-in is the `cursor::session` entry of `$GROK_HOME/auth.json`. Its `key` is accepted by `DashboardService` as a bearer token. The xAI sign-in of Grok CLI 1.x stays in `~/.grok/auth.json` under `https://auth.x.ai::<client id>`.
+- Open question 6 (1.x sign-in): the credits endpoint and `X-XAI-Token-Auth` header are unchanged.
+- Detection, item 1: a legacy Cursor plan carries `includedUsagePeriod: INCLUDED_USAGE_PERIOD_MONTHLY`, so presence of the field is not a unified marker; only `isMerged: true` or a weekly value is.
+- Detection, item 1: a non-unified Grok account returns `topUpMethod`, so `topUpMethod` is not a unified marker; only a `GrokBot` product is.

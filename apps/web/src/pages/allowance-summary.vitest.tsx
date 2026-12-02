@@ -211,7 +211,7 @@ describe("Monthly summary", () => {
     expect(grok![4]).toBe("—");
     expect(grok![5]).toBe("—");
     expect(cursor).toEqual([
-      "Cursor",
+      "Grok Build (Cursor account)",
       `${formatDate("2026-10-16T18:06:34.000Z")} – ${formatDate("2026-11-16T18:06:34.000Z")}Provider Monthly Window`,
       formatCompactTokenCount(157_457_560),
       formatApiMoney(113.9),

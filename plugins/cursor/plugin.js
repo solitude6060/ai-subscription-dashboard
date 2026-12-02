@@ -5,8 +5,6 @@
   ]
   const KEYCHAIN_ACCESS_TOKEN_SERVICE = "cursor-access-token"
   const KEYCHAIN_REFRESH_TOKEN_SERVICE = "cursor-refresh-token"
-  // ponytail: default CLI config dir only; honor XDG_CONFIG_HOME if a second CLI account needs tracking.
-  const CLI_AUTH_FILE = "~/.config/cursor/auth.json"
   // Cursor app 3.31+ encrypts state.vscdb auth values with the OS keyring; the plugin cannot read them.
   const ENCRYPTED_PREFIX = "cursor-safe-storage:"
   const BASE_URL = "https://api2.cursor.sh"
@@ -14,6 +12,9 @@
   const PLAN_URL = BASE_URL + "/aiserver.v1.DashboardService/GetPlanInfo"
   const REFRESH_URL = BASE_URL + "/oauth/token"
   const CREDITS_URL = BASE_URL + "/aiserver.v1.DashboardService/GetCreditGrantsBalance"
+  const PREPAID_URL = BASE_URL + "/aiserver.v1.DashboardService/GetUserPrepaidBilling"
+  const HARD_LIMIT_URL = BASE_URL + "/aiserver.v1.DashboardService/GetHardLimit"
+  const HARD_LIMIT_UNLIMITED = 2147483647
   const REST_USAGE_URL = "https://cursor.com/api/usage"
   const STRIPE_URL = "https://cursor.com/api/auth/stripe"
   const EVENTS_URL = "https://cursor.com/api/dashboard/get-filtered-usage-events"
@@ -100,7 +101,9 @@
   function hasPinnedCursorHome(ctx) {
     return !!(
       readEnvText(ctx, "OPENUSAGE_CURSOR_CONFIG_DIR") ||
-      readEnvText(ctx, "OPENUSAGE_CURSOR_STATE_DB")
+      readEnvText(ctx, "OPENUSAGE_CURSOR_STATE_DB") ||
+      readEnvText(ctx, "OPENUSAGE_CURSOR_GROK_HOME") ||
+      readEnvText(ctx, "OPENUSAGE_CURSOR_CLI_CONFIG_DIR")
     )
   }
 
@@ -131,16 +134,33 @@
     return encrypted ? { dbPath: null, accessToken: null, refreshToken: null, encrypted: true } : null
   }
 
+  function cliAuthPath(ctx) {
+    const pinnedDir = readEnvText(ctx, "OPENUSAGE_CURSOR_CLI_CONFIG_DIR")
+    if (pinnedDir) return joinPath(pinnedDir, "auth.json")
+    const xdg = readEnvText(ctx, "XDG_CONFIG_HOME")
+    if (xdg) return joinPath(xdg, "cursor/auth.json")
+    return "~/.config/cursor/auth.json"
+  }
+
+  function currentTimeMs() {
+    return Date.now()
+  }
+
   // Cursor CLI on Linux keeps its session here (macOS uses the keychain services above).
-  // Only the access token is taken: the CLI owns its session file, and refreshing it here
-  // could rotate the session and sign `agent` out.
+  // Only the access token is taken. An expired access token is skipped. The CLI owns
+  // this file, so it is never refreshed or written here.
   function readCliAuth(ctx) {
-    if (!ctx.host.fs.exists(CLI_AUTH_FILE)) return null
+    const path = cliAuthPath(ctx)
+    if (!ctx.host.fs.exists(path)) return null
     try {
-      const parsed = ctx.util.tryParseJson(ctx.host.fs.readText(CLI_AUTH_FILE))
+      const parsed = ctx.util.tryParseJson(ctx.host.fs.readText(path))
       const accessToken = parsed && typeof parsed.accessToken === "string" ? parsed.accessToken.trim() : ""
       if (!accessToken || isEncrypted(accessToken)) {
-        ctx.host.log.warn("cursor cli auth file has no usable access token: " + CLI_AUTH_FILE)
+        ctx.host.log.warn("cursor cli auth file has no usable access token: " + path)
+        return null
+      }
+      if (isAccessTokenExpired(ctx, accessToken)) {
+        ctx.host.log.warn("cursor cli access token expired, skipping " + path)
         return null
       }
       return { accessToken: accessToken, refreshToken: null }
@@ -148,6 +168,77 @@
       ctx.host.log.warn("cursor cli auth read failed: " + String(e))
       return null
     }
+  }
+
+  function pushHome(homes, home) {
+    if (!home) return
+    const normalized = String(home).replace(/\/+$/, "")
+    if (!normalized) return
+    if (homes.indexOf(normalized) !== -1) return
+    homes.push(normalized)
+  }
+
+  function grokHomeCandidates(ctx) {
+    const pinned = readEnvText(ctx, "OPENUSAGE_CURSOR_GROK_HOME")
+    if (pinned) return [String(pinned).replace(/\/+$/, "")]
+    const homes = []
+    pushHome(homes, readEnvText(ctx, "GROK_HOME"))
+    pushHome(homes, "~/.grok")
+    let names = []
+    if (ctx.host.fs && typeof ctx.host.fs.listDir === "function") {
+      try {
+        const listed = ctx.host.fs.listDir("~")
+        if (Array.isArray(listed)) names = listed.slice()
+      } catch (e) {
+        ctx.host.log.warn("grok home list failed: " + String(e))
+      }
+    }
+    names.sort()
+    for (let i = 0; i < names.length; i++) {
+      const name = names[i]
+      if (typeof name !== "string" || name.indexOf(".grok") !== 0) continue
+      pushHome(homes, "~/" + name)
+    }
+    return homes
+  }
+
+  function isCursorGrokEntry(entryKey, entry) {
+    if (String(entryKey).indexOf("https://auth.x.ai::") === 0) return false
+    if (entry && entry.oidc_issuer === "https://auth.x.ai") return false
+    if (String(entryKey).indexOf("cursor::") === 0) return true
+    return !!(entry && entry.oidc_issuer === "https://cursor.com")
+  }
+
+  function readGrokHomeEntry(ctx, home) {
+    const path = joinPath(home, "auth.json")
+    if (!ctx.host.fs.exists(path)) return null
+    try {
+      const parsed = ctx.util.tryParseJson(ctx.host.fs.readText(path))
+      if (!parsed || typeof parsed !== "object") return null
+      const keys = Object.keys(parsed)
+      for (let i = 0; i < keys.length; i++) {
+        const entryKey = keys[i]
+        const entry = parsed[entryKey]
+        if (!entry || typeof entry !== "object") continue
+        if (!isCursorGrokEntry(entryKey, entry)) continue
+        const key = typeof entry.key === "string" ? entry.key.trim() : ""
+        if (!key) continue
+        if (isAccessTokenExpired(ctx, key)) continue
+        return { accessToken: key, refreshToken: null }
+      }
+    } catch (e) {
+      ctx.host.log.warn("grok home auth read failed for " + path + ": " + String(e))
+    }
+    return null
+  }
+
+  function readGrokHomeAuth(ctx) {
+    const homes = grokHomeCandidates(ctx)
+    for (let i = 0; i < homes.length; i++) {
+      const auth = readGrokHomeEntry(ctx, homes[i])
+      if (auth) return auth
+    }
+    return null
   }
 
   function readKeychainValue(ctx, service) {
@@ -179,7 +270,47 @@
     }
   }
 
+  function cliAuthState(auth) {
+    return {
+      accessToken: auth.accessToken,
+      refreshToken: auth.refreshToken,
+      source: "cli",
+      sqliteDbPath: null,
+    }
+  }
+
+  function grokHomeAuthState(auth) {
+    return {
+      accessToken: auth.accessToken,
+      refreshToken: null,
+      source: "grok-home",
+      sqliteDbPath: null,
+    }
+  }
+
+  function noAuthState(encrypted) {
+    return {
+      accessToken: null,
+      refreshToken: null,
+      source: null,
+      sqliteDbPath: null,
+      encrypted: !!encrypted,
+    }
+  }
+
   function loadAuthState(ctx) {
+    if (readEnvText(ctx, "OPENUSAGE_CURSOR_GROK_HOME")) {
+      const grokAuth = readGrokHomeAuth(ctx)
+      if (grokAuth) return grokHomeAuthState(grokAuth)
+      return noAuthState(false)
+    }
+
+    if (readEnvText(ctx, "OPENUSAGE_CURSOR_CLI_CONFIG_DIR")) {
+      const cliAuth = readCliAuth(ctx)
+      if (cliAuth) return cliAuthState(cliAuth)
+      return noAuthState(false)
+    }
+
     const pinnedHome = hasPinnedCursorHome(ctx)
     const sqliteAuth = resolveSqliteDb(ctx)
     const sqliteAccessToken = sqliteAuth ? sqliteAuth.accessToken : null
@@ -234,22 +365,14 @@
     }
 
     const cliAuth = pinnedHome ? null : readCliAuth(ctx)
-    if (cliAuth) {
-      return {
-        accessToken: cliAuth.accessToken,
-        refreshToken: cliAuth.refreshToken,
-        source: "cli",
-        sqliteDbPath: null,
-      }
+    if (cliAuth) return cliAuthState(cliAuth)
+
+    if (!pinnedHome) {
+      const grokAuth = readGrokHomeAuth(ctx)
+      if (grokAuth) return grokHomeAuthState(grokAuth)
     }
 
-    return {
-      accessToken: null,
-      refreshToken: null,
-      source: null,
-      sqliteDbPath: null,
-      encrypted: !!(sqliteAuth && sqliteAuth.encrypted),
-    }
+    return noAuthState(!!(sqliteAuth && sqliteAuth.encrypted))
   }
 
   function getTokenSubject(ctx, token) {
@@ -261,6 +384,10 @@
   }
 
   function persistAccessToken(ctx, source, accessToken, sqliteDbPath) {
+    if (source === "grok-home") {
+      ctx.host.log.warn("persist skipped: grok home auth is read only")
+      return false
+    }
     if (source === "keychain") {
       return writeKeychainValue(ctx, KEYCHAIN_ACCESS_TOKEN_SERVICE, accessToken)
     }
@@ -277,6 +404,12 @@
     return payload.exp * 1000 // Convert to milliseconds
   }
 
+  function isAccessTokenExpired(ctx, token) {
+    const expiresAtMs = getTokenExpiration(ctx, token)
+    if (expiresAtMs === null) return false
+    return currentTimeMs() >= expiresAtMs
+  }
+
   function needsRefresh(ctx, accessToken, nowMs) {
     if (!accessToken) return true
     const expiresAt = getTokenExpiration(ctx, accessToken)
@@ -288,6 +421,10 @@
   }
 
   function refreshToken(ctx, refreshTokenValue, source, sqliteDbPath) {
+    if (source === "grok-home") {
+      ctx.host.log.warn("refresh skipped: grok home auth is read only")
+      return null
+    }
     if (!refreshTokenValue) {
       ctx.host.log.warn("refresh skipped: no refresh token")
       return null
@@ -844,7 +981,138 @@
     }
   }
 
-  function buildRequestBasedResult(ctx, accessToken, planName, unavailableMessage) {
+  function readCursorPlanShape(plan) {
+    var isMergedPresent = !!(plan && Object.prototype.hasOwnProperty.call(plan, "isMerged"))
+    var periodPresent = !!(
+      plan &&
+      plan.planInfo &&
+      Object.prototype.hasOwnProperty.call(plan.planInfo, "includedUsagePeriod")
+    )
+    return {
+      isMergedPresent: isMergedPresent,
+      isMergedValue: isMergedPresent ? plan.isMerged : undefined,
+      periodPresent: periodPresent,
+      periodValue: periodPresent ? plan.planInfo.includedUsagePeriod : undefined,
+    }
+  }
+
+  function classifyCursorPlan(shape) {
+    var period = typeof shape.periodValue === "string" ? shape.periodValue : ""
+    if (shape.isMergedValue === true || period.endsWith("WEEKLY")) return "unified"
+    if (period.endsWith("MONTHLY") || (!shape.isMergedPresent && !shape.periodPresent)) return "legacy"
+    return "unknown"
+  }
+
+  function usageBillingCycleMs(usage) {
+    var start = Number(usage && usage.billingCycleStart)
+    var end = Number(usage && usage.billingCycleEnd)
+    if (!Number.isFinite(start) || !Number.isFinite(end) || !(end > start)) return 0
+    return end - start
+  }
+
+  function cursorPlanFieldRepr(present, value) {
+    if (!present) return "absent"
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      return String(value)
+    }
+    return typeof value
+  }
+
+  function logUnknownCursorPlan(ctx, shape) {
+    ctx.host.log.warn(
+      "unrecognised cursor plan shape: isMerged=" +
+      cursorPlanFieldRepr(shape.isMergedPresent, shape.isMergedValue) +
+      " includedUsagePeriod=" +
+      cursorPlanFieldRepr(shape.periodPresent, shape.periodValue)
+    )
+  }
+
+  function readOptionalConnect(ctx, url, token, label) {
+    try {
+      var resp = connectPost(ctx, url, token)
+      if (!resp || resp.status < 200 || resp.status >= 300) {
+        ctx.host.log.warn(label + " returned status=" + (resp ? resp.status : "none"))
+        return null
+      }
+      var data = ctx.util.tryParseJson(resp.bodyText)
+      if (!data || typeof data !== "object" || Array.isArray(data)) {
+        ctx.host.log.warn(label + " response invalid")
+        return null
+      }
+      return data
+    } catch (e) {
+      ctx.host.log.warn(label + " fetch failed: " + String(e))
+      return null
+    }
+  }
+
+  function appendPrepaidCredit(ctx, lines, prepaid) {
+    if (!prepaid) return
+    var funded = Number(prepaid.fundedCents)
+    if (!Number.isFinite(funded) || funded <= 0) return
+    var available = prepaid.availableCents == null ? 0 : Number(prepaid.availableCents)
+    if (!Number.isFinite(available)) return
+    lines.push(ctx.line.progress({
+      label: "Prepaid Credit",
+      used: ctx.fmt.dollars(funded - available),
+      limit: ctx.fmt.dollars(funded),
+      format: { kind: "dollars" },
+    }))
+  }
+
+  function finiteAmount(value) {
+    if (typeof value === "number") return Number.isFinite(value) ? value : null
+    if (typeof value !== "string") return null
+    var trimmed = value.trim()
+    if (!trimmed) return null
+    var parsed = Number(trimmed)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+
+  function appendAdditionalUsage(ctx, lines, usage, hard, prepaid) {
+    if (!hard) return
+    if (hard.noUsageBasedAllowed === true) {
+      lines.push(ctx.line.text({ label: "Additional Usage", value: "Off" }))
+      return
+    }
+    if (hard.hardLimit == null || hard.hardLimit === "") return
+    var limit = Number(hard.hardLimit)
+    if (!Number.isFinite(limit)) return
+    if (limit >= HARD_LIMIT_UNLIMITED) {
+      lines.push(ctx.line.text({ label: "Additional Usage", value: "No limit" }))
+      return
+    }
+    if (!(limit > 0)) return
+    var usedCents = 0
+    var spent = finiteAmount(prepaid && prepaid.spentThisMonthCents)
+    if (spent !== null) {
+      usedCents = spent
+    } else {
+      var su = usage && usage.spendLimitUsage
+      if (su && typeof su.individualUsed === "number" && Number.isFinite(su.individualUsed)) {
+        usedCents = su.individualUsed
+      }
+    }
+    lines.push(ctx.line.progress({
+      label: "Additional Usage",
+      used: ctx.fmt.dollars(usedCents),
+      limit: limit,
+      format: { kind: "dollars" },
+    }))
+  }
+
+  function formatCursorPlan(ctx, planName, includedUsagePeriod, billingKind) {
+    if (!planName) return null
+    var planLabel = ctx.fmt.planLabel(planName)
+    if (!planLabel) return null
+    if (billingKind === "unified") return planLabel + " · Weekly"
+    if (includedUsagePeriod === "INCLUDED_USAGE_PERIOD_MONTHLY") {
+      return planLabel + " · Monthly"
+    }
+    return planLabel
+  }
+
+  function buildRequestBasedResult(ctx, accessToken, planName, unavailableMessage, includedUsagePeriod) {
     var requestUsage = fetchRequestBasedUsage(ctx, accessToken)
     var lines = []
 
@@ -882,39 +1150,38 @@
         : null,
     })
 
-    var plan = null
-    if (planName) {
-      var planLabel = ctx.fmt.planLabel(planName)
-      if (planLabel) plan = planLabel
-    }
+    var plan = formatCursorPlan(ctx, planName, includedUsagePeriod)
 
     return { plan: plan, lines: lines }
   }
 
-  function buildEnterpriseResult(ctx, accessToken, planName) {
+  function buildEnterpriseResult(ctx, accessToken, planName, includedUsagePeriod) {
     return buildRequestBasedResult(
       ctx,
       accessToken,
       planName,
-      "Enterprise usage data unavailable. Try again later."
+      "Enterprise usage data unavailable. Try again later.",
+      includedUsagePeriod
     )
   }
 
-  function buildTeamRequestBasedResult(ctx, accessToken, planName) {
+  function buildTeamRequestBasedResult(ctx, accessToken, planName, includedUsagePeriod) {
     return buildRequestBasedResult(
       ctx,
       accessToken,
       planName,
-      "Team request-based usage data unavailable. Try again later."
+      "Team request-based usage data unavailable. Try again later.",
+      includedUsagePeriod
     )
   }
 
-  function buildUnknownRequestBasedResult(ctx, accessToken, planName) {
+  function buildUnknownRequestBasedResult(ctx, accessToken, planName, includedUsagePeriod) {
     return buildRequestBasedResult(
       ctx,
       accessToken,
       planName,
-      "Cursor request-based usage data unavailable. Try again later."
+      "Cursor request-based usage data unavailable. Try again later.",
+      includedUsagePeriod
     )
   }
 
@@ -929,7 +1196,7 @@
     const sqliteDbPath = authState.sqliteDbPath
 
     if (!accessToken && !refreshTokenValue) {
-      ctx.host.log.error("probe failed: no access or refresh token in sqlite/keychain/cli")
+      ctx.host.log.error("probe failed: no access or refresh token in sqlite/keychain/cli/grok-home")
       if (authState.encrypted) throw ENCRYPTED_HINT
       throw "Not logged in. " + LOGIN_HINT
     }
@@ -944,7 +1211,7 @@
         (refreshTokenValue ? "yes" : "no")
     )
 
-    const nowMs = Date.now()
+    const nowMs = currentTimeMs()
 
     // Proactively refresh if token is expired or about to expire
     if (needsRefresh(ctx, accessToken, nowMs)) {
@@ -1013,13 +1280,21 @@
 
     // Fetch plan info early (needed for request-based fallback detection)
     let planName = ""
+    let includedUsagePeriod = ""
     let planInfoUnavailable = false
+    let planBody = null
     try {
       const planResp = connectPost(ctx, PLAN_URL, accessToken)
       if (planResp.status >= 200 && planResp.status < 300) {
         const plan = ctx.util.tryParseJson(planResp.bodyText)
-        if (plan && plan.planInfo && plan.planInfo.planName) {
-          planName = plan.planInfo.planName
+        planBody = plan
+        if (plan && plan.planInfo) {
+          if (plan.planInfo.planName) {
+            planName = plan.planInfo.planName
+          }
+          if (typeof plan.planInfo.includedUsagePeriod === "string") {
+            includedUsagePeriod = plan.planInfo.includedUsagePeriod
+          }
         }
       } else {
         planInfoUnavailable = true
@@ -1029,6 +1304,10 @@
       planInfoUnavailable = true
       ctx.host.log.warn("plan info fetch failed: " + String(e))
     }
+
+    const planShape = readCursorPlanShape(planBody)
+    let billingKind = classifyCursorPlan(planShape)
+    if (billingKind === "unknown") logUnknownCursorPlan(ctx, planShape)
 
     const normalizedPlanName = typeof planName === "string"
       ? planName.toLowerCase()
@@ -1042,6 +1321,12 @@
     const hasTotalUsagePercent = hasPlanUsage &&
       typeof usage.planUsage.totalPercentUsed === "number" &&
       Number.isFinite(usage.planUsage.totalPercentUsed)
+    // A failed GetPlanInfo leaves no plan fields; a usage cycle of at most 8 days with a
+    // pool percent is the weekly pool of a unified account, not a monthly legacy cycle.
+    if (planBody == null && hasTotalUsagePercent) {
+      var cycleMs = usageBillingCycleMs(usage)
+      if (cycleMs > 0 && cycleMs <= 8 * DAY_MS) billingKind = "unified"
+    }
 
     // Enterprise and some Team request-based accounts can return no planUsage
     // or a planUsage object without limit from the Connect API.
@@ -1049,13 +1334,13 @@
       normalizedPlanName === "enterprise" ||
       normalizedPlanName === "team"
     )
-    if (needsRequestBasedFallback) {
+    if (billingKind !== "unified" && needsRequestBasedFallback) {
       if (normalizedPlanName === "enterprise") {
         ctx.host.log.info("detected enterprise account, using REST usage API")
-        return buildEnterpriseResult(ctx, accessToken, planName)
+        return buildEnterpriseResult(ctx, accessToken, planName, includedUsagePeriod)
       }
       ctx.host.log.info("detected team request-based account, using REST usage API")
-      return buildTeamRequestBasedResult(ctx, accessToken, planName)
+      return buildTeamRequestBasedResult(ctx, accessToken, planName, includedUsagePeriod)
     }
 
     const needsFallbackWithoutPlanInfo = usage.enabled !== false &&
@@ -1063,15 +1348,15 @@
       !hasTotalUsagePercent &&
       !normalizedPlanName &&
       planInfoUnavailable
-    if (needsFallbackWithoutPlanInfo) {
+    if (billingKind !== "unified" && needsFallbackWithoutPlanInfo) {
       ctx.host.log.info("plan info unavailable with missing planUsage, attempting REST usage API fallback")
-      return buildUnknownRequestBasedResult(ctx, accessToken, planName)
+      return buildUnknownRequestBasedResult(ctx, accessToken, planName, includedUsagePeriod)
     }
 
-    if (usage.enabled !== false && planUsageLimitMissing && !hasTotalUsagePercent) {
+    if (billingKind !== "unified" && usage.enabled !== false && planUsageLimitMissing && !hasTotalUsagePercent) {
       ctx.host.log.warn("planUsage.limit missing, attempting REST usage API fallback")
       try {
-        return buildUnknownRequestBasedResult(ctx, accessToken, planName)
+        return buildUnknownRequestBasedResult(ctx, accessToken, planName, includedUsagePeriod)
       } catch (e) {
         ctx.host.log.warn("REST usage fallback unavailable: " + String(e))
       }
@@ -1094,13 +1379,7 @@
 
     const stripeBalanceCents = fetchStripeBalance(ctx, accessToken) || 0
 
-    let plan = null
-    if (planName) {
-      const planLabel = ctx.fmt.planLabel(planName)
-      if (planLabel) {
-        plan = planLabel
-      }
-    }
+    const plan = formatCursorPlan(ctx, planName, includedUsagePeriod, billingKind)
 
     const lines = []
     const pu = usage.planUsage
@@ -1155,10 +1434,25 @@
       (su && typeof su.pooledLimit === "number" && su.pooledLimit > 0)
     )
 
-    if (isTeamAccount) {
+    if (billingKind === "unified") {
+      if (!hasTotalUsagePercent) {
+        throw "Total usage limit missing from API response."
+      }
+      lines.push(ctx.line.progress({
+        label: "Weekly Pool",
+        used: pu.totalPercentUsed,
+        limit: 100,
+        format: { kind: "percent" },
+        resetsAt: ctx.util.toIso(usage.billingCycleEnd),
+        periodDurationMs: billingPeriodMs,
+      }))
+      var prepaid = readOptionalConnect(ctx, PREPAID_URL, accessToken, "prepaid billing")
+      appendPrepaidCredit(ctx, lines, prepaid)
+      appendAdditionalUsage(ctx, lines, usage, readOptionalConnect(ctx, HARD_LIMIT_URL, accessToken, "hard limit"), prepaid)
+    } else if (isTeamAccount) {
       if (!hasPlanUsageLimit) {
         ctx.host.log.warn("team-inferred account missing planUsage.limit, attempting REST usage API fallback")
-        return buildUnknownRequestBasedResult(ctx, accessToken, planName)
+        return buildUnknownRequestBasedResult(ctx, accessToken, planName, includedUsagePeriod)
       }
       lines.push(ctx.line.progress({
         label: "Total usage",
@@ -1202,7 +1496,7 @@
       }
     }
 
-    if (typeof pu.autoPercentUsed === "number" && Number.isFinite(pu.autoPercentUsed)) {
+    if (billingKind !== "unified" && typeof pu.autoPercentUsed === "number" && Number.isFinite(pu.autoPercentUsed)) {
       lines.push(ctx.line.progress({
         label: "Auto usage",
         used: pu.autoPercentUsed,
@@ -1213,7 +1507,7 @@
       }))
     }
 
-    if (typeof pu.apiPercentUsed === "number" && Number.isFinite(pu.apiPercentUsed)) {
+    if (billingKind !== "unified" && typeof pu.apiPercentUsed === "number" && Number.isFinite(pu.apiPercentUsed)) {
       lines.push(ctx.line.progress({
         label: "API usage",
         used: pu.apiPercentUsed,

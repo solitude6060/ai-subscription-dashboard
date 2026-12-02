@@ -144,6 +144,8 @@ async function main() {
       try {
         const detected = await provider.detect();
         if (provider instanceof OpenUsagePluginProvider) await attachCodexEventScan(storage, provider);
+        // ponytail: the offline path stores plugin output as is; the shared-pool match runs in the
+        // server refresh, which also loads Settings accounts and records quota observations.
         const records = await provider.refresh();
         await storage.upsertUsageRecords(records, { replaceScopes: true });
         if (provider instanceof OpenUsagePluginProvider) {
@@ -197,7 +199,8 @@ async function main() {
     "claude-code": "Claude Code",
     codex: "Codex",
     colab: "Google Colab",
-    cursor: "Cursor",
+    cursor: "Grok Build (Cursor account)",
+    grok: "Grok (xAI account)",
     "github-copilot": "GitHub Copilot",
     minimax: "MiniMax",
   };

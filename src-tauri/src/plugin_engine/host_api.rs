@@ -13,7 +13,7 @@ use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-const WHITELISTED_ENV_VARS: [&str; 22] = [
+const WHITELISTED_ENV_VARS: [&str; 27] = [
     "CODEX_HOME",
     "CLAUDE_CONFIG_DIR",
     "CLAUDE_CODE_OAUTH_TOKEN",
@@ -34,6 +34,11 @@ const WHITELISTED_ENV_VARS: [&str; 22] = [
     "PI_CODING_AGENT_DIR",
     "OPENUSAGE_CURSOR_CONFIG_DIR",
     "OPENUSAGE_CURSOR_STATE_DB",
+    "GROK_HOME",
+    "OPENUSAGE_GROK_AUTH_ENTRY",
+    "OPENUSAGE_CURSOR_GROK_HOME",
+    "OPENUSAGE_CURSOR_CLI_CONFIG_DIR",
+    "XDG_CONFIG_HOME",
     "OPENUSAGE_ANTIGRAVITY_CONFIG_DIR",
     "OPENUSAGE_ANTIGRAVITY_CLI_HOME",
 ];
@@ -3261,6 +3266,11 @@ mod tests {
             "CODEX_HOME",
             "OPENUSAGE_CURSOR_CONFIG_DIR",
             "OPENUSAGE_CURSOR_STATE_DB",
+            "GROK_HOME",
+            "OPENUSAGE_GROK_AUTH_ENTRY",
+            "OPENUSAGE_CURSOR_GROK_HOME",
+            "OPENUSAGE_CURSOR_CLI_CONFIG_DIR",
+            "XDG_CONFIG_HOME",
             "OPENUSAGE_ANTIGRAVITY_CONFIG_DIR",
             "OPENUSAGE_ANTIGRAVITY_CLI_HOME",
         ] {

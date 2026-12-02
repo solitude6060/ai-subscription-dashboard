@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   applyProviderHomeEnv,
   antigravityCliOauthPath,
   detectProviderAccounts,
+  listMultiAccountCapabilities,
   looksLikeAntigravityCliHome,
 } from "../src/account-detect";
 
@@ -291,5 +292,127 @@ describe("applyProviderHomeEnv", () => {
     applyProviderHomeEnv(cliEnv, "antigravity", "/tmp/.agy-homes/acct1");
     expect(cliEnv.OPENUSAGE_ANTIGRAVITY_CLI_HOME).toBe("/tmp/.agy-homes/acct1");
     expect(cliEnv.OPENUSAGE_ANTIGRAVITY_CONFIG_DIR).toBeUndefined();
+  });
+
+  test("picks the cursor home env from a Grok home, a legacy CLI root, or a desktop root", () => {
+    const root = mkdtempSync(join(tmpdir(), "openusage-account-detect-cursor-home-"));
+    tempDirs.push(root);
+
+    const grokByBinary = join(root, "grok-by-binary");
+    mkdirSync(join(grokByBinary, "bin"), { recursive: true });
+    writeFileSync(join(grokByBinary, "bin", "agent-host"), "");
+    const binaryEnv: NodeJS.ProcessEnv = {
+      OPENUSAGE_CURSOR_CONFIG_DIR: "stale-config",
+      OPENUSAGE_CURSOR_CLI_CONFIG_DIR: "stale-cli",
+      OPENUSAGE_CURSOR_GROK_HOME: "stale-grok",
+      OPENUSAGE_CURSOR_STATE_DB: "stale-db",
+    };
+    applyProviderHomeEnv(binaryEnv, "cursor", grokByBinary);
+    expect(binaryEnv.OPENUSAGE_CURSOR_GROK_HOME).toBe(grokByBinary);
+    expect(binaryEnv.OPENUSAGE_CURSOR_CONFIG_DIR).toBeUndefined();
+    expect(binaryEnv.OPENUSAGE_CURSOR_CLI_CONFIG_DIR).toBeUndefined();
+    expect(binaryEnv.OPENUSAGE_CURSOR_STATE_DB).toBeUndefined();
+
+    const grokByEntry = join(root, "grok-by-entry");
+    mkdirSync(grokByEntry, { recursive: true });
+    writeFileSync(
+      join(grokByEntry, "auth.json"),
+      JSON.stringify({
+        "cursor::session": { key: "cursor-session-token" },
+        accessToken: "present-but-cursor-entry-wins",
+      }),
+    );
+    const entryEnv: NodeJS.ProcessEnv = {
+      OPENUSAGE_CURSOR_CONFIG_DIR: "stale-config",
+      OPENUSAGE_CURSOR_CLI_CONFIG_DIR: "stale-cli",
+      OPENUSAGE_CURSOR_STATE_DB: "stale-db",
+    };
+    applyProviderHomeEnv(entryEnv, "cursor", grokByEntry);
+    expect(entryEnv.OPENUSAGE_CURSOR_GROK_HOME).toBe(grokByEntry);
+    expect(entryEnv.OPENUSAGE_CURSOR_CONFIG_DIR).toBeUndefined();
+    expect(entryEnv.OPENUSAGE_CURSOR_CLI_CONFIG_DIR).toBeUndefined();
+    expect(entryEnv.OPENUSAGE_CURSOR_STATE_DB).toBeUndefined();
+
+    const cliHome = join(root, "cli-home");
+    mkdirSync(cliHome, { recursive: true });
+    writeFileSync(join(cliHome, "auth.json"), JSON.stringify({ accessToken: "cli-access-token" }));
+    const cliEnv: NodeJS.ProcessEnv = {
+      OPENUSAGE_CURSOR_CONFIG_DIR: "stale-config",
+      OPENUSAGE_CURSOR_GROK_HOME: "stale-grok",
+      OPENUSAGE_CURSOR_STATE_DB: "stale-db",
+    };
+    applyProviderHomeEnv(cliEnv, "cursor", cliHome);
+    expect(cliEnv.OPENUSAGE_CURSOR_CLI_CONFIG_DIR).toBe(cliHome);
+    expect(cliEnv.OPENUSAGE_CURSOR_CONFIG_DIR).toBeUndefined();
+    expect(cliEnv.OPENUSAGE_CURSOR_GROK_HOME).toBeUndefined();
+    expect(cliEnv.OPENUSAGE_CURSOR_STATE_DB).toBeUndefined();
+
+    const desktop = join(root, "desktop");
+    mkdirSync(join(desktop, "User", "globalStorage"), { recursive: true });
+    writeFileSync(join(desktop, "User", "globalStorage", "state.vscdb"), "");
+    writeFileSync(join(desktop, "auth.json"), JSON.stringify({ accessToken: "desktop-access-token" }));
+    const desktopEnv: NodeJS.ProcessEnv = {
+      OPENUSAGE_CURSOR_CLI_CONFIG_DIR: "stale-cli",
+      OPENUSAGE_CURSOR_GROK_HOME: "stale-grok",
+      OPENUSAGE_CURSOR_STATE_DB: "stale-db",
+    };
+    applyProviderHomeEnv(desktopEnv, "cursor", desktop);
+    expect(desktopEnv.OPENUSAGE_CURSOR_CONFIG_DIR).toBe(desktop);
+    expect(desktopEnv.OPENUSAGE_CURSOR_CLI_CONFIG_DIR).toBeUndefined();
+    expect(desktopEnv.OPENUSAGE_CURSOR_GROK_HOME).toBeUndefined();
+    expect(desktopEnv.OPENUSAGE_CURSOR_STATE_DB).toBeUndefined();
+  });
+
+  test("maps an auth.json cursor issuer without a cursor key prefix to OPENUSAGE_CURSOR_GROK_HOME", () => {
+    const root = mkdtempSync(join(tmpdir(), "openusage-account-detect-cursor-issuer-"));
+    tempDirs.push(root);
+    const home = join(root, "issuer-home");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(
+      join(home, "auth.json"),
+      JSON.stringify({
+        session: { oidc_issuer: "https://cursor.com" },
+      }),
+    );
+
+    const env: NodeJS.ProcessEnv = {};
+    applyProviderHomeEnv(env, "cursor", home);
+    expect(env.OPENUSAGE_CURSOR_GROK_HOME).toBe(home);
+  });
+});
+
+describe("detectCursorHomes real path", () => {
+  test("drops a symlinked cursor config root already listed by its real path", () => {
+    const home = mkdtempSync(join(tmpdir(), "openusage-account-detect-cursor-link-"));
+    tempDirs.push(home);
+    const cursorConfig = join(home, ".config", "Cursor");
+    mkdirSync(join(cursorConfig, "User", "globalStorage"), { recursive: true });
+    writeFileSync(join(cursorConfig, "User", "globalStorage", "state.vscdb"), "");
+    const link = join(home, "cursor-link");
+    symlinkSync(cursorConfig, link);
+
+    const grokHome = join(home, ".grok-cursor");
+    mkdirSync(join(grokHome, "bin"), { recursive: true });
+    writeFileSync(join(grokHome, "bin", "agent-host"), "");
+    writeFileSync(
+      join(grokHome, "auth.json"),
+      JSON.stringify({ "cursor::session": { key: "cursor-session-token" } }),
+    );
+
+    expect(
+      detectProviderAccounts("cursor", {
+        homeDir: home,
+        env: { OPENUSAGE_CURSOR_CONFIG_DIR: link },
+      }).map((item) => item.homePath),
+    ).toEqual([cursorConfig]);
+  });
+});
+
+describe("multi-account capability names", () => {
+  test("names the cursor account capability", () => {
+    const cursor = listMultiAccountCapabilities().find((item) => item.providerId === "cursor");
+
+    expect(cursor?.name).toBe("Grok Build (Cursor account)");
+    expect(cursor?.homeLabel).toBe("Cursor Config Dir");
   });
 });

@@ -41,7 +41,7 @@ export const MULTI_ACCOUNT_PROVIDER_CAPABILITIES: MultiAccountProviderCapability
   },
   {
     providerId: "cursor",
-    name: "Cursor",
+    name: "Grok Build (Cursor account)",
     homeEnvVar: "OPENUSAGE_CURSOR_CONFIG_DIR",
     homeLabel: "Cursor Config Dir",
   },

@@ -166,6 +166,28 @@ describe("Dashboard line grouping", () => {
     expect(result.detailLines.map((line) => line.label)).toEqual(["Last 7 Days"]);
   });
 
+  test("keeps the unified pool, prepaid credit, additional usage, and shared-pool note in the card summary", () => {
+    const result = splitDashboardLines([
+      { type: "progress", label: "Weekly Pool", used: 40, limit: 100, format: { kind: "percent" } },
+      { type: "progress", label: "Prepaid Credit", used: 50, limit: 80, format: { kind: "dollars" } },
+      { type: "progress", label: "Additional Usage", used: 25, limit: 100, format: { kind: "dollars" } },
+      { type: "text", label: "Additional Usage", value: "No limit" },
+      { type: "badge", label: "Billing", text: "Unified Plan" },
+      { type: "text", label: "Weekly", value: "Shared pool, shown on Grok Build (Cursor account)" },
+      { type: "text", label: "Last 7 Days", value: "$1.00" },
+    ]);
+
+    expect(result.summaryLines.map((line) => line.label)).toEqual([
+      "Weekly Pool",
+      "Prepaid Credit",
+      "Additional Usage",
+      "Additional Usage",
+      "Billing",
+      "Weekly",
+    ]);
+    expect(result.detailLines.map((line) => line.label)).toEqual(["Last 7 Days"]);
+  });
+
   test("keeps Antigravity Account badge and pool windows in the card summary", () => {
     const result = splitDashboardLines([
       { type: "badge", label: "Account", text: "user@example.com" },
@@ -294,7 +316,8 @@ describe("Dashboard card order", () => {
   test("appends new cards by name", () => {
     const groups = groupProviderCards([member("grok", []), member("cursor", [])]);
 
-    expect(orderCardGroups([], groups)).toEqual(["cursor", "grok"]);
+    // "Grok (xAI account)" sorts before "Grok Build (Cursor account)".
+    expect(orderCardGroups([], groups)).toEqual(["grok", "cursor"]);
   });
 });
 

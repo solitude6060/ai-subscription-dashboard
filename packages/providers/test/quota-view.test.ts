@@ -152,4 +152,43 @@ describe("quota window views", () => {
     expect(total?.impliedAllowance).toBe(100);
     expect(total?.models).toEqual([{ model: "composer", tokens: 40 }]);
   });
+
+  test("attributes tokens to the weekly pool ahead of a longer total-usage window", () => {
+    const views = buildQuotaWindowViews(
+      [
+        {
+          current: observation({
+            providerId: "cursor",
+            windowKey: "cursor:weekly-pool",
+            windowLabel: "Weekly Pool",
+            periodMs: WEEK_MS,
+            resetsAt: "2026-09-27T00:00:00.000Z",
+            usedPercent: 40,
+          }),
+          previous: null,
+        },
+        {
+          current: observation({
+            providerId: "cursor",
+            windowKey: "cursor:total-usage",
+            windowLabel: "Total usage",
+            periodMs: 30 * 24 * 60 * 60 * 1000,
+            resetsAt: "2026-10-16T00:00:00.000Z",
+            usedPercent: 40,
+          }),
+          previous: null,
+        },
+      ],
+      [
+        { providerId: "cursor", model: "composer", startedAt: "2026-09-25T00:00:00.000Z", tokens: 40 },
+      ],
+      new Set(),
+    );
+    const pool = views.find((view) => view.windowKey === "cursor:weekly-pool");
+    const total = views.find((view) => view.windowKey === "cursor:total-usage");
+    expect(pool?.tokensInWindow).toBe(40);
+    expect(pool?.models).toEqual([{ model: "composer", tokens: 40 }]);
+    expect(total?.tokensInWindow).toBeNull();
+    expect(total?.models).toEqual([]);
+  });
 });
