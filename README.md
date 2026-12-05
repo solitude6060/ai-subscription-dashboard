@@ -4,6 +4,42 @@
 
 ### What's New
 
+**2026-12-02**
+
+- **Grok Build Merger:** The Cursor card is now **Grok Build (Cursor account)** and the Grok card is **Grok (xAI account)**; history is kept. When the legacy Cursor CLI sign-in is missing or expired, the card reads the Grok Build 2.x Cursor sign-in from `~/.grok-cursor/auth.json` without changing it. A unified Cursor and Grok plan shows one **Weekly Pool** and counts it once on the Allowance page.
+
+**2026-12-01**
+
+- **Pace Forecast:** A progress line shows the expected run-out time when usage is ahead of pace, and marks it when that time falls before the reset.
+- **macOS Panel Details:** The menu bar panel shows the same card details as the Web dashboard.
+
+**2026-11-25**
+
+- **macOS Menu Bar App:** A native menu bar panel reads this server over Tailscale or a Bun backend on the Mac, with per-source provider settings and drag to reorder. See [macOS menu bar](docs/macos-menu-bar.md).
+- **Google Colab:** A Colab card shows the compute-unit balance and usage rate from `colab usage`.
+- **Cursor Usage Events:** Usage events are fetched per UTC day, and the card falls back to the Cursor CLI sign-in when the app token is encrypted.
+
+**2026-11-15**
+
+- **Antigravity Sign-In:** The default Antigravity home reads the `agy` token from the system keyring and shows its account.
+
+**2026-11-08**
+
+- **Allowance Monthly Summary:** The Allowance page summarizes each month, and Codex usage is attributed to the account that created each session.
+- **Rename:** The fork is now AI Subscription Dashboard (aisubdash).
+
+**2026-10-21**
+
+- **Antigravity Quota Summary:** Antigravity shows the quota summary, including Argon Weekly, and groups account cards.
+
+**2026-10-20**
+
+- **Claude Resets And Billing Months:** Claude shows rate-limit resets and credits; the Allowance page splits cycles into segments, uses billing months, and derives the billing anchor from a plan upgrade.
+
+**2026-10-12**
+
+- **Subscription-Period Allowance:** The Allowance page compares usage per subscription period, splits Codex accounts by session events, and shows Cursor included spend apart from the pool percent.
+
 **2026-10-11**
 
 - **Grok Build Spend:** WebUI Today, Yesterday, and Last 30 Days now use the same completed session transcripts as the Tokens page, with recorded costs. Turns without a cost still count toward tokens. Card days are local; Tokens-page Grok days remain UTC.

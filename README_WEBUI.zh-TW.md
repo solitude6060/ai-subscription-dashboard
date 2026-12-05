@@ -54,9 +54,10 @@ Pi 的本機用量會併入既有 Claude／Codex，沒有獨立的 provider 卡�
 - 不讀取 browser session
 - 不做 cloud sync
 - 不做 remote dashboard
-- 不做 macOS menu bar
 - 暫不做 Linux tray
 - 不儲存 MiniMax API key 到 SQLite 或 config
+
+[macOS 選單列 app](docs/macos-menu-bar.md) 可以透過 Tailscale 或 Mac 本機的 loopback 介面讀取這個 server。
 
 ## 安裝
 
